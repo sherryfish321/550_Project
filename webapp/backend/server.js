@@ -1,0 +1,414 @@
+import express from 'express';
+import cors from 'cors';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+import { pool } from './db.js';
+
+const app = express();
+
+app.use(cors());
+app.use(express.json());
+
+function parseInteger(value, fallback, { min = 1, max = 100 } = {}) {
+  if (value === undefined) {
+    return fallback;
+  }
+
+  const parsed = Number.parseInt(value, 10);
+  if (Number.isNaN(parsed)) {
+    return fallback;
+  }
+
+  return Math.min(Math.max(parsed, min), max);
+}
+
+function parseBoolean(value) {
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if (typeof value === 'boolean') {
+    return value;
+  }
+
+  const normalized = String(value).trim().toLowerCase();
+  if (['true', '1', 'yes', 'y'].includes(normalized)) {
+    return true;
+  }
+  if (['false', '0', 'no', 'n'].includes(normalized)) {
+    return false;
+  }
+
+  return undefined;
+}
+
+function badRequest(res, message) {
+  return res.status(400).json({ error: message });
+}
+
+function handleServerError(res, err) {
+  console.error(err);
+  return res.status(500).json({ error: 'Internal server error' });
+}
+
+async function runQuery(res, queryText, params, { single = false, notFoundMessage } = {}) {
+  try {
+    const result = await pool.query(queryText, params);
+    if (single) {
+      if (result.rows.length === 0) {
+        return res.status(404).json({ error: notFoundMessage ?? 'Resource not found' });
+      }
+      return res.json(result.rows[0]);
+    }
+
+    return res.json(result.rows);
+  } catch (err) {
+    return handleServerError(res, err);
+  }
+}
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get('/api/businesses/search', async (req, res) => {
+  const city = req.query.city?.trim();
+  const state = req.query.state?.trim()?.toUpperCase();
+  const takeout = parseBoolean(req.query.takeout);
+  const limit = parseInteger(req.query.limit, 20);
+
+  if (!city) {
+    return badRequest(res, 'Query parameter "city" is required.');
+  }
+  if (!state) {
+    return badRequest(res, 'Query parameter "state" is required.');
+  }
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    FROM business AS b
+    WHERE LOWER(b.city) = LOWER($1)
+      AND UPPER(b.state) = UPPER($2)
+      AND ($3::boolean IS NULL OR b.restaurants_takeout = $3::boolean)
+    ORDER BY b.stars DESC, b.review_count DESC, b.name ASC
+    LIMIT $4
+  `;
+
+  return runQuery(res, queryText, [city, state, takeout ?? null, limit]);
+});
+
+app.get('/api/businesses/filter', async (req, res) => {
+  const state = req.query.state?.trim()?.toUpperCase();
+  const minStars = req.query.minStars !== undefined ? Number.parseFloat(req.query.minStars) : 0;
+  const minReviews = parseInteger(req.query.minReviews, 0, { min: 0, max: 1000000 });
+  const isOpen = parseBoolean(req.query.isOpen);
+  const limit = parseInteger(req.query.limit, 20);
+
+  if (!state) {
+    return badRequest(res, 'Query parameter "state" is required.');
+  }
+  if (Number.isNaN(minStars)) {
+    return badRequest(res, 'Query parameter "minStars" must be a number.');
+  }
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    FROM business AS b
+    WHERE UPPER(b.state) = UPPER($1)
+      AND b.stars >= $2
+      AND b.review_count >= $3
+      AND ($4::boolean IS NULL OR b.is_open = $4::boolean)
+    ORDER BY b.review_count DESC, b.stars DESC, b.name ASC
+    LIMIT $5
+  `;
+
+  return runQuery(res, queryText, [state, minStars, minReviews, isOpen ?? null, limit]);
+});
+
+app.get('/api/businesses/:businessId', async (req, res) => {
+  const { businessId } = req.params;
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.stars AS business_stars,
+      b.review_count,
+      COUNT(r.review_id)::int AS review_rows_loaded,
+      COALESCE(ROUND(AVG(r.stars)::numeric, 2), 0)::float AS avg_review_stars,
+      COALESCE(ROUND(AVG(r.useful)::numeric, 2), 0)::float AS avg_review_useful
+    FROM business AS b
+    LEFT JOIN review AS r
+      ON r.business_id = b.business_id
+    WHERE b.business_id = $1
+    GROUP BY
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count
+  `;
+
+  return runQuery(res, queryText, [businessId], {
+    single: true,
+    notFoundMessage: 'Business not found'
+  });
+});
+
+app.get('/api/businesses/:businessId/reviews', async (req, res) => {
+  const { businessId } = req.params;
+  const limit = parseInteger(req.query.limit, 20);
+
+  const queryText = `
+    SELECT
+      r.review_id,
+      r.user_id,
+      u.name,
+      r.stars,
+      r.useful,
+      r.funny,
+      r.cool,
+      r.text,
+      r.review_date
+    FROM review AS r
+    JOIN users AS u
+      ON u.user_id = r.user_id
+    WHERE r.business_id = $1
+    ORDER BY r.review_date DESC, r.review_id ASC
+    LIMIT $2
+  `;
+
+  return runQuery(res, queryText, [businessId, limit]);
+});
+
+app.get('/api/businesses/:businessId/recommendations', async (req, res) => {
+  const { businessId } = req.params;
+  const limit = parseInteger(req.query.limit, 15);
+
+  const queryText = `
+    WITH state_avg AS (
+      SELECT
+        state,
+        AVG(stars) AS avg_state_stars,
+        AVG(review_count) AS avg_state_review_count
+      FROM business
+      GROUP BY state
+    ),
+    target_business AS (
+      SELECT
+        business_id,
+        state,
+        restaurants_takeout
+      FROM business
+      WHERE business_id = $1
+    )
+    SELECT
+      b.business_id,
+      b.name,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    FROM business AS b
+    JOIN target_business AS tb
+      ON b.state = tb.state
+    JOIN state_avg AS sa
+      ON sa.state = b.state
+    WHERE b.business_id <> tb.business_id
+      AND b.stars >= sa.avg_state_stars
+      AND b.review_count >= sa.avg_state_review_count
+      AND b.restaurants_takeout IS NOT DISTINCT FROM tb.restaurants_takeout
+    ORDER BY b.stars DESC, b.review_count DESC, b.name ASC
+    LIMIT $2
+  `;
+
+  return runQuery(res, queryText, [businessId, limit]);
+});
+
+app.get('/api/analytics/featured-restaurants', async (req, res) => {
+  const state = req.query.state?.trim()?.toUpperCase();
+  const limit = parseInteger(req.query.limit, 10);
+
+  const queryText = `
+    WITH state_stats AS (
+      SELECT
+        b.state,
+        AVG(b.stars) AS avg_state_stars,
+        AVG(b.review_count) AS avg_state_reviews
+      FROM business AS b
+      GROUP BY b.state
+    )
+    SELECT
+      b.business_id,
+      b.name,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    FROM business AS b
+    JOIN state_stats AS s
+      ON b.state = s.state
+    WHERE ($1::text IS NULL OR UPPER(b.state) = UPPER($1))
+      AND b.stars > s.avg_state_stars
+      AND b.review_count > s.avg_state_reviews
+    ORDER BY b.state ASC, b.stars DESC, b.review_count DESC, b.name ASC
+    LIMIT $2
+  `;
+
+  return runQuery(res, queryText, [state ?? null, limit]);
+});
+
+app.get('/api/users/:userId/top-city', async (req, res) => {
+  const { userId } = req.params;
+
+  const queryText = `
+    WITH user_business_cities AS (
+      SELECT
+        r.user_id,
+        b.city,
+        COUNT(*)::int AS city_count
+      FROM review AS r
+      JOIN business AS b
+        ON r.business_id = b.business_id
+      WHERE r.user_id = $1
+      GROUP BY r.user_id, b.city
+    ),
+    ranked_cities AS (
+      SELECT
+        user_id,
+        city,
+        city_count,
+        RANK() OVER (
+          PARTITION BY user_id
+          ORDER BY city_count DESC, city
+        ) AS city_rank
+      FROM user_business_cities
+    )
+    SELECT
+      user_id,
+      city,
+      city_count
+    FROM ranked_cities
+    WHERE city_rank = 1
+  `;
+
+  return runQuery(res, queryText, [userId]);
+});
+
+app.get('/api/users/generous-reviewers', async (req, res) => {
+  const limit = parseInteger(req.query.limit, 20);
+
+  const queryText = `
+    WITH business_avg AS (
+      SELECT
+        business_id,
+        AVG(stars) AS avg_business_stars
+      FROM review
+      GROUP BY business_id
+    )
+    SELECT
+      u.user_id,
+      u.name,
+      COUNT(r.review_id)::int AS total_reviews
+    FROM users AS u
+    JOIN review AS r
+      ON u.user_id = r.user_id
+    JOIN business_avg AS ba
+      ON r.business_id = ba.business_id
+    GROUP BY u.user_id, u.name
+    HAVING COUNT(*) > 0
+      AND BOOL_AND(r.stars > ba.avg_business_stars)
+    ORDER BY total_reviews DESC, u.name ASC
+    LIMIT $1
+  `;
+
+  return runQuery(res, queryText, [limit]);
+});
+
+app.get('/api/users/:userId/activity', async (req, res) => {
+  const { userId } = req.params;
+  const limit = parseInteger(req.query.limit, 20);
+
+  const queryText = `
+    SELECT
+      u.user_id,
+      u.name,
+      r.business_id,
+      b.name AS business_name,
+      b.city,
+      b.state,
+      r.stars,
+      r.review_date
+    FROM users AS u
+    JOIN review AS r
+      ON u.user_id = r.user_id
+    JOIN business AS b
+      ON r.business_id = b.business_id
+    WHERE u.user_id = $1
+    ORDER BY r.review_date DESC, r.review_id ASC
+    LIMIT $2
+  `;
+
+  return runQuery(res, queryText, [userId, limit]);
+});
+
+app.get('/api/analytics/business-distribution', async (req, res) => {
+  const minCount = parseInteger(req.query.minCount, 20, { min: 0, max: 1000000 });
+  const state = req.query.state?.trim()?.toUpperCase();
+
+  const queryText = `
+    SELECT
+      b.state,
+      b.restaurants_takeout,
+      COUNT(*)::int AS business_count
+    FROM business AS b
+    WHERE ($1::text IS NULL OR UPPER(b.state) = UPPER($1))
+    GROUP BY b.state, b.restaurants_takeout
+    HAVING COUNT(*) >= $2
+    ORDER BY b.state ASC, business_count DESC
+  `;
+
+  return runQuery(res, queryText, [state ?? null, minCount]);
+});
+
+app.get('/api/test-db', async (_req, res) => {
+  try {
+    const result = await pool.query('SELECT NOW();');
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'DB failed' });
+  }
+});
+
+const PORT = process.env.PORT || 8080;
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
+});
