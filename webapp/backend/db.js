@@ -23,8 +23,8 @@ export const dbConfig = {
   allowExitOnIdle: false,
   keepAlive: true,
   application_name: 'eatatpenn-webapp',
-  query_timeout: 10000,
-  statement_timeout: 10000
+  query_timeout: 60000,
+  statement_timeout: 60000
 };
 
 export const pool = new Pool(dbConfig);

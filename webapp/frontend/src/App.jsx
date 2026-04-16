@@ -4,7 +4,7 @@ import HomePage from './pages/HomePage.jsx';
 import SearchResultsPage from './pages/SearchResultsPage.jsx';
 import BusinessDetailPage from './pages/BusinessDetailPage.jsx';
 import UserProfilePage from './pages/UserProfilePage.jsx';
-import { getCityCenters, getFallbackUserId } from './mockData.js';
+import { getCityCenters } from './mockData.js';
 import { fetchJson } from './api.js';
 
 function getNearestCity(latitude, longitude) {
@@ -24,6 +24,7 @@ function getNearestCity(latitude, longitude) {
 }
 
 export default function App() {
+  const [defaultUserId, setDefaultUserId] = useState(null);
   const [backendStatus, setBackendStatus] = useState({
     state: 'checking',
     label: 'Checking backend...'
@@ -57,7 +58,19 @@ export default function App() {
       }
     }
 
+    async function loadDefaultUser() {
+      try {
+        const user = await fetchJson('/users/default');
+        if (isMounted) {
+          setDefaultUserId(user.user_id);
+        }
+      } catch (error) {
+        console.error(error);
+      }
+    }
+
     checkBackendHealth();
+    loadDefaultUser();
     const intervalId = window.setInterval(checkBackendHealth, 10000);
 
     return () => {
@@ -128,7 +141,7 @@ export default function App() {
           <nav className="top-nav">
             <Link to="/">Discover</Link>
             <Link to="/search?city=Philadelphia&state=PA&takeout=true">Search</Link>
-            <Link to={`/users/${getFallbackUserId()}`}>Profiles</Link>
+            <Link to={defaultUserId ? `/users/${defaultUserId}` : '/users'}>Profiles</Link>
             <Link
               className="top-nav__cta"
               to={`/search?city=${encodeURIComponent(exploreLocation.city)}&state=${encodeURIComponent(exploreLocation.state)}&takeout=true`}
@@ -144,6 +157,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/search" element={<SearchResultsPage />} />
           <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
+          <Route path="/users" element={<UserProfilePage />} />
           <Route path="/users/:userId" element={<UserProfilePage />} />
         </Routes>
       </main>

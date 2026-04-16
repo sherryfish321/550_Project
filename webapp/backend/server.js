@@ -339,30 +339,41 @@ app.get('/api/users/generous-reviewers', async (req, res) => {
   const limit = parseInteger(req.query.limit, 20);
 
   const queryText = `
-    WITH business_avg AS (
-      SELECT
-        business_id,
-        AVG(stars) AS avg_business_stars
-      FROM review
-      GROUP BY business_id
-    )
     SELECT
       u.user_id,
       u.name,
-      COUNT(r.review_id)::int AS total_reviews
+      u.review_count::int AS total_reviews,
+      u.average_stars
     FROM users AS u
-    JOIN review AS r
-      ON u.user_id = r.user_id
-    JOIN business_avg AS ba
-      ON r.business_id = ba.business_id
-    GROUP BY u.user_id, u.name
-    HAVING COUNT(*) > 0
-      AND BOOL_AND(r.stars > ba.avg_business_stars)
-    ORDER BY total_reviews DESC, u.name ASC
+    WHERE u.review_count > 0
+      AND u.average_stars IS NOT NULL
+      AND u.average_stars > (
+        SELECT AVG(b.stars)
+        FROM business AS b
+        WHERE b.stars IS NOT NULL
+      )
+    ORDER BY u.review_count DESC, u.average_stars DESC, u.name ASC, u.user_id ASC
     LIMIT $1
   `;
 
   return runQuery(res, queryText, [limit]);
+});
+
+app.get('/api/users/default', async (_req, res) => {
+  const queryText = `
+    SELECT
+      u.user_id,
+      u.name
+    FROM users AS u
+    WHERE u.review_count IS NOT NULL
+    ORDER BY u.review_count DESC, u.name ASC, u.user_id ASC
+    LIMIT 1
+  `;
+
+  return runQuery(res, queryText, [], {
+    single: true,
+    notFoundMessage: 'No users found'
+  });
 });
 
 app.get('/api/users/:userId/activity', async (req, res) => {

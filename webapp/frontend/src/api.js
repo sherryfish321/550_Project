@@ -1,5 +1,5 @@
 const API_BASE = 'http://localhost:8080/api';
-const REQUEST_TIMEOUT_MS = 8000;
+const REQUEST_TIMEOUT_MS = 20000;
 
 export async function fetchJson(path) {
   const controller = new AbortController();

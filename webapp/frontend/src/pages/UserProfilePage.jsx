@@ -2,25 +2,30 @@ import React, { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { fetchJson } from '../api.js';
 import Loading from '../components/Loading.jsx';
-import { getFallbackUserId, getGenerousReviewers, getMapQueryForLocation, getTopCityForUser, getUserActivity } from '../mockData.js';
 import RestaurantMap from '../components/RestaurantMap.jsx';
-import { getAllMockRestaurants } from '../mockData.js';
 
 export default function UserProfilePage() {
   const { userId } = useParams();
+  const [resolvedUser, setResolvedUser] = useState(null);
   const [topCity, setTopCity] = useState([]);
   const [activity, setActivity] = useState([]);
   const [generous, setGenerous] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [usingFallback, setUsingFallback] = useState(false);
   const [error, setError] = useState('');
+  const [generousError, setGenerousError] = useState('');
 
   useEffect(() => {
     let isMounted = true;
 
     async function loadUserPage() {
       try {
-        const resolvedUserId = userId || getFallbackUserId();
+        const defaultUser = userId ? null : await fetchJson('/users/default');
+        const resolvedUserId = userId || defaultUser?.user_id;
+
+        if (!resolvedUserId) {
+          throw new Error('No user could be resolved for the profile page.');
+        }
+
         const [topCityData, activityData, generousData] = await Promise.allSettled([
           fetchJson(`/users/${resolvedUserId}/top-city`),
           fetchJson(`/users/${resolvedUserId}/activity?limit=20`),
@@ -31,26 +36,34 @@ export default function UserProfilePage() {
           return;
         }
 
-        setTopCity(topCityData.status === 'fulfilled' ? topCityData.value : getTopCityForUser(resolvedUserId));
-        setActivity(activityData.status === 'fulfilled' ? activityData.value : getUserActivity(resolvedUserId, 20));
-        setGenerous(generousData.status === 'fulfilled' ? generousData.value : getGenerousReviewers(20));
+        setResolvedUser({
+          user_id: resolvedUserId,
+          name: defaultUser?.name || activityData.value?.[0]?.name || 'Reviewer'
+        });
+        setTopCity(topCityData.status === 'fulfilled' ? topCityData.value : []);
+        setActivity(activityData.status === 'fulfilled' ? activityData.value : []);
+        setGenerous(generousData.status === 'fulfilled' ? generousData.value : []);
 
-        if ([topCityData, activityData, generousData].some((result) => result.status === 'rejected')) {
-          setUsingFallback(true);
-          setError('Showing demo profile analytics while the live user endpoints are unavailable.');
+        if ([topCityData, activityData].some((result) => result.status === 'rejected')) {
+          setError('One or more core profile requests failed, so some sections may be empty.');
         } else {
-          setUsingFallback(false);
           setError('');
+        }
+
+        if (generousData.status === 'rejected') {
+          setGenerousError('Generous reviewers are unavailable right now.');
+        } else {
+          setGenerousError('');
         }
       } catch (err) {
         if (isMounted) {
           console.error(err);
-          const resolvedUserId = userId || getFallbackUserId();
-          setTopCity(getTopCityForUser(resolvedUserId));
-          setActivity(getUserActivity(resolvedUserId, 20));
-          setGenerous(getGenerousReviewers(20));
-          setUsingFallback(true);
+          setResolvedUser(null);
+          setTopCity([]);
+          setActivity([]);
+          setGenerous([]);
           setError(err.message || 'Unable to load user profile.');
+          setGenerousError('');
         }
       } finally {
         if (isMounted) {
@@ -67,22 +80,23 @@ export default function UserProfilePage() {
   }, [userId]);
 
   if (loading) return <Loading />;
+  if (!resolvedUser) return <p>User not found.</p>;
 
   return (
     <div className="profile-grid">
       <div>
         <section className="profile-card">
           <div className="eyebrow">User profile</div>
-          <h1 className="profile-title" style={{ marginTop: '12px' }}>Avery Bennett</h1>
+          <h1 className="profile-title" style={{ marginTop: '12px' }}>{resolvedUser.name}</h1>
           <p className="section-copy">
             Review activity, top markets, and rating behavior for this user.
           </p>
-          {usingFallback ? <div className="fallback-banner">{error}</div> : null}
+          {error ? <div className="error-banner">{error}</div> : null}
 
           <div className="detail-metrics" style={{ marginTop: '18px' }}>
             <div className="metric-card">
               <div className="metric-label">Top city</div>
-              <div className="metric-value">{topCity[0]?.city || 'Philadelphia'}</div>
+              <div className="metric-value">{topCity[0]?.city || 'Unknown'}</div>
             </div>
             <div className="metric-card">
               <div className="metric-label">Reviews there</div>
@@ -108,6 +122,7 @@ export default function UserProfilePage() {
             </div>
           </div>
           <div className="profile-stack">
+            {activity.length === 0 ? <div className="empty-state">No recent activity found for this user.</div> : null}
             {activity.map((row, idx) => (
               <div className="activity-item" key={idx}>
                 <Link className="activity-link" to={`/businesses/${row.business_id}`}>{row.business_name}</Link>
@@ -127,11 +142,13 @@ export default function UserProfilePage() {
               <div className="eyebrow">Rating behavior</div>
               <h2 className="section-title">Generous reviewers</h2>
               <p className="section-copy">
-                Generous reviewers are users whose ratings tend to run above a restaurant's typical average.
+                Generous reviewers are active users whose average rating trends above the platform-wide business average.
               </p>
             </div>
           </div>
           <div className="profile-stack">
+            {generousError ? <div className="empty-state">{generousError}</div> : null}
+            {!generousError && generous.length === 0 ? <div className="empty-state">No generous reviewers found.</div> : null}
             {generous.map((row) => (
               <div key={row.user_id} className="restaurant-card">
                 <div className="restaurant-card__top">
@@ -141,6 +158,7 @@ export default function UserProfilePage() {
                   </div>
                   <div className="restaurant-card__score">{row.total_reviews} reviews</div>
                 </div>
+                <p className="muted-text">Average rating: {Number(row.average_stars).toFixed(2)}</p>
               </div>
             ))}
           </div>
@@ -149,9 +167,9 @@ export default function UserProfilePage() {
 
       <div className="location-callout">
         <RestaurantMap
-          restaurants={getAllMockRestaurants()}
-          title={`Top reviewed city: ${getMapQueryForLocation(topCity[0]?.city || 'Philadelphia', 'PA')}`}
-          subtitle="Map view of the user's most reviewed city."
+          restaurants={activity}
+          title={`Top reviewed city: ${topCity[0]?.city || 'Unknown'}`}
+          subtitle="Map points are pulled from businesses in this user's live review activity when coordinates are available."
         />
       </div>
     </div>
