@@ -4,7 +4,6 @@ import { fetchJson } from '../api.js';
 import RestaurantCard from '../components/RestaurantCard.jsx';
 import Loading from '../components/Loading.jsx';
 import RestaurantMap from '../components/RestaurantMap.jsx';
-import { getFeaturedRestaurants, getMapQueryForLocation } from '../mockData.js';
 
 export default function HomePage() {
   const navigate = useNavigate();
@@ -14,7 +13,6 @@ export default function HomePage() {
   const [featured, setFeatured] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [usingFallback, setUsingFallback] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -24,14 +22,13 @@ export default function HomePage() {
         const data = await fetchJson('/analytics/featured-restaurants?state=PA&limit=10');
         if (isMounted) {
           setFeatured(data);
-          setUsingFallback(false);
+          setError('');
         }
       } catch (err) {
         if (isMounted) {
           console.error(err);
           setError(err.message || 'Unable to load featured restaurants.');
-          setFeatured(getFeaturedRestaurants('PA', 4));
-          setUsingFallback(true);
+          setFeatured([]);
         }
       } finally {
         if (isMounted) {
@@ -82,7 +79,7 @@ export default function HomePage() {
 
         <RestaurantMap
           restaurants={featured}
-          title={`Preview ${getMapQueryForLocation(city, state)}`}
+          title={`Preview ${[city, state].filter(Boolean).join(', ')}`}
           subtitle="Select a location on the map to review one of the featured restaurants in this area."
         />
       </section>
@@ -99,12 +96,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          {usingFallback ? (
-            <div className="fallback-banner">
-              Featured results are temporarily using demo data while the live API is unavailable.
-            </div>
-          ) : null}
-          {error && !usingFallback ? <div className="error-banner">{error}</div> : null}
+          {error ? <div className="error-banner">{error}</div> : null}
           {!loading && featured.length === 0 ? <div className="empty-state">No featured restaurants available right now.</div> : null}
 
           {loading ? <Loading /> : (

@@ -5,7 +5,6 @@ import RestaurantCard from '../components/RestaurantCard.jsx';
 import ReviewCard from '../components/ReviewCard.jsx';
 import Loading from '../components/Loading.jsx';
 import RestaurantMap from '../components/RestaurantMap.jsx';
-import { getBusinessById, getBusinessReviews, getMapQueryForRestaurant, getRecommendations } from '../mockData.js';
 
 export default function BusinessDetailPage() {
   const { businessId } = useParams();
@@ -13,7 +12,6 @@ export default function BusinessDetailPage() {
   const [reviews, setReviews] = useState([]);
   const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [usingFallback, setUsingFallback] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -31,27 +29,21 @@ export default function BusinessDetailPage() {
           return;
         }
 
-        const fallbackBusiness = getBusinessById(businessId);
-        setBusiness(businessData.status === 'fulfilled' ? businessData.value : fallbackBusiness);
-        setReviews(reviewData.status === 'fulfilled' ? reviewData.value : getBusinessReviews(businessId, 20));
-        setRecommendations(
-          recommendationData.status === 'fulfilled' ? recommendationData.value : getRecommendations(businessId, 15)
-        );
+        setBusiness(businessData.status === 'fulfilled' ? businessData.value : null);
+        setReviews(reviewData.status === 'fulfilled' ? reviewData.value : []);
+        setRecommendations(recommendationData.status === 'fulfilled' ? recommendationData.value : []);
 
         if ([businessData, reviewData, recommendationData].some((result) => result.status === 'rejected')) {
-          setUsingFallback(true);
-          setError('Showing demo content for one or more sections because the live detail endpoints are unavailable.');
+          setError('One or more live detail requests failed, so some sections may be empty.');
         } else {
-          setUsingFallback(false);
           setError('');
         }
       } catch (err) {
         if (isMounted) {
           console.error(err);
-          setBusiness(getBusinessById(businessId));
-          setReviews(getBusinessReviews(businessId, 20));
-          setRecommendations(getRecommendations(businessId, 15));
-          setUsingFallback(true);
+          setBusiness(null);
+          setReviews([]);
+          setRecommendations([]);
           setError(err.message || 'Unable to load business details.');
         }
       } finally {
@@ -80,7 +72,7 @@ export default function BusinessDetailPage() {
           <p className="section-copy">
             {[business.address, business.city, business.state].filter(Boolean).join(', ')}
           </p>
-          {usingFallback ? <div className="fallback-banner">{error}</div> : null}
+          {error ? <div className="error-banner">{error}</div> : null}
 
           <div className="detail-metrics" style={{ marginTop: '20px' }}>
             <div className="metric-card">
@@ -120,6 +112,7 @@ export default function BusinessDetailPage() {
             </div>
           </div>
           <div className="reviews-stack">
+            {reviews.length === 0 ? <div className="empty-state">No reviews available for this business.</div> : null}
             {reviews.map((review) => <ReviewCard key={review.review_id} review={review} />)}
           </div>
         </section>
@@ -132,6 +125,7 @@ export default function BusinessDetailPage() {
             </div>
           </div>
           <div className="results-stack">
+            {recommendations.length === 0 ? <div className="empty-state">No recommendations available for this business.</div> : null}
             {recommendations.map((restaurant) => (
               <RestaurantCard key={restaurant.business_id} restaurant={restaurant} />
             ))}

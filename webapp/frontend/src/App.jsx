@@ -5,6 +5,7 @@ import SearchResultsPage from './pages/SearchResultsPage.jsx';
 import BusinessDetailPage from './pages/BusinessDetailPage.jsx';
 import UserProfilePage from './pages/UserProfilePage.jsx';
 import { getCityCenters, getFallbackUserId } from './mockData.js';
+import { fetchJson } from './api.js';
 
 function getNearestCity(latitude, longitude) {
   const cityCenters = getCityCenters();
@@ -23,11 +24,47 @@ function getNearestCity(latitude, longitude) {
 }
 
 export default function App() {
+  const [backendStatus, setBackendStatus] = useState({
+    state: 'checking',
+    label: 'Checking backend...'
+  });
   const [exploreLocation, setExploreLocation] = useState({
     city: 'Philadelphia',
     state: 'PA',
     label: 'Philadelphia'
   });
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function checkBackendHealth() {
+      try {
+        await fetchJson('/health/db');
+        if (isMounted) {
+          setBackendStatus({
+            state: 'connected',
+            label: 'Backend connected'
+          });
+        }
+      } catch (error) {
+        console.error(error);
+        if (isMounted) {
+          setBackendStatus({
+            state: 'disconnected',
+            label: 'Backend disconnected'
+          });
+        }
+      }
+    }
+
+    checkBackendHealth();
+    const intervalId = window.setInterval(checkBackendHealth, 10000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
+  }, []);
 
   useEffect(() => {
     if (!navigator.geolocation) {
@@ -84,6 +121,10 @@ export default function App() {
             </span>
             <small>Restaurant discovery for Philadelphia and beyond</small>
           </Link>
+          <div className={`backend-indicator backend-indicator--${backendStatus.state}`}>
+            <span className="backend-indicator__dot" />
+            {backendStatus.label}
+          </div>
           <nav className="top-nav">
             <Link to="/">Discover</Link>
             <Link to="/search?city=Philadelphia&state=PA&takeout=true">Search</Link>

@@ -1,10 +1,7 @@
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
-
-dotenv.config();
-
-import { pool } from './db.js';
+import { pool, getDbDiagnostics } from './db.js';
+import { getOptionalEnv } from './env.js';
 
 const app = express();
 
@@ -73,6 +70,16 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/health/db', async (_req, res) => {
+  const diagnostics = await getDbDiagnostics();
+
+  if (!diagnostics.ok) {
+    return res.status(500).json(diagnostics);
+  }
+
+  return res.json(diagnostics);
+});
+
 app.get('/api/businesses/search', async (req, res) => {
   const city = req.query.city?.trim();
   const state = req.query.state?.trim()?.toUpperCase();
@@ -135,7 +142,13 @@ app.get('/api/businesses/filter', async (req, res) => {
     WHERE UPPER(b.state) = UPPER($1)
       AND b.stars >= $2
       AND b.review_count >= $3
-      AND ($4::boolean IS NULL OR b.is_open = $4::boolean)
+      AND (
+        $4::boolean IS NULL
+        OR b.is_open = CASE
+          WHEN $4::boolean THEN 1
+          ELSE 0
+        END
+      )
     ORDER BY b.review_count DESC, b.stars DESC, b.name ASC
     LIMIT $5
   `;
@@ -408,7 +421,16 @@ app.get('/api/test-db', async (_req, res) => {
   }
 });
 
-const PORT = process.env.PORT || 8080;
-app.listen(PORT, () => {
+const PORT = Number(getOptionalEnv('PORT', '8080'));
+
+app.listen(PORT, async () => {
   console.log(`Server running on port ${PORT}`);
+
+  const diagnostics = await getDbDiagnostics();
+  if (diagnostics.ok) {
+    console.log('Database connection established:', diagnostics.connection);
+  } else {
+    console.error('Database connection failed:', diagnostics.error);
+    console.error('Database config summary:', diagnostics.config);
+  }
 });

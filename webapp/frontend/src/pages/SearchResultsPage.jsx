@@ -4,7 +4,6 @@ import { fetchJson } from '../api.js';
 import RestaurantCard from '../components/RestaurantCard.jsx';
 import Loading from '../components/Loading.jsx';
 import RestaurantMap from '../components/RestaurantMap.jsx';
-import { getMapQueryForLocation, getQualityRestaurants, searchRestaurants } from '../mockData.js';
 
 function useQuery() {
   return new URLSearchParams(useLocation().search);
@@ -20,7 +19,6 @@ export default function SearchResultsPage() {
   const [quality, setQuality] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [usingFallback, setUsingFallback] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -39,17 +37,8 @@ export default function SearchResultsPage() {
           return;
         }
 
-        if (searchResults.status === 'fulfilled') {
-          setRestaurants(searchResults.value);
-        } else {
-          setRestaurants(searchRestaurants({ city, state, takeout, limit: 20 }));
-        }
-
-        if (qualityResults.status === 'fulfilled') {
-          setQuality(qualityResults.value);
-        } else {
-          setQuality(getQualityRestaurants({ state, minStars: 4, minReviews: 50, isOpen: true, limit: 20 }));
-        }
+        setRestaurants(searchResults.status === 'fulfilled' ? searchResults.value : []);
+        setQuality(qualityResults.status === 'fulfilled' ? qualityResults.value : []);
 
         const errors = [searchResults, qualityResults]
           .filter((result) => result.status === 'rejected')
@@ -57,17 +46,15 @@ export default function SearchResultsPage() {
 
         if (errors.length > 0) {
           setError(errors.join(' '));
-          setUsingFallback(true);
         } else {
-          setUsingFallback(false);
+          setError('');
         }
       } catch (err) {
         if (isMounted) {
           console.error(err);
           setError(err.message || 'Unable to load search results.');
-          setRestaurants(searchRestaurants({ city, state, takeout, limit: 20 }));
-          setQuality(getQualityRestaurants({ state, minStars: 4, minReviews: 50, isOpen: true, limit: 20 }));
-          setUsingFallback(true);
+          setRestaurants([]);
+          setQuality([]);
         }
       } finally {
         if (isMounted) {
@@ -106,14 +93,9 @@ export default function SearchResultsPage() {
             </div>
           </div>
 
-          {usingFallback ? (
-            <div className="fallback-banner">
-              Some results are currently powered by demo data while live search services are unavailable.
-            </div>
-          ) : null}
-          {error && !usingFallback ? <div className="error-banner">{error}</div> : null}
+          {error ? <div className="error-banner">{error}</div> : null}
 
-          {!error && restaurants.length === 0 ? <div className="empty-state">No restaurants matched this search.</div> : null}
+          {restaurants.length === 0 ? <div className="empty-state">No restaurants matched this search.</div> : null}
 
           <div className="results-stack">
             {restaurants.map((restaurant) => <RestaurantCard key={restaurant.business_id} restaurant={restaurant} />)}
@@ -128,7 +110,7 @@ export default function SearchResultsPage() {
             </div>
           </div>
 
-          {!error && quality.length === 0 ? (
+          {quality.length === 0 ? (
             <div className="empty-state">No highly rated restaurants matched this filter.</div>
           ) : null}
 
@@ -143,7 +125,7 @@ export default function SearchResultsPage() {
       <div className="location-callout">
         <RestaurantMap
           restaurants={restaurants}
-          title={`Map view for ${getMapQueryForLocation(city, state)}`}
+          title={`Map view for ${[city, state].filter(Boolean).join(', ')}`}
           subtitle="Click restaurant points to jump into a detail page or open the spot in Google Maps."
         />
         <div className="panel">
