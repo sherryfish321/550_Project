@@ -5,8 +5,8 @@ export default function Loading() {
     <div className="loading-card">
       <span className="loading-dot" />
       <div>
-        <strong>Loading the next view</strong>
-        <p className="muted-text">Pulling restaurants, reviews, and map context.</p>
+        <strong>Loading</strong>
+        <p className="muted-text">Fetching restaurants, reviews, and map data.</p>
       </div>
     </div>
   );

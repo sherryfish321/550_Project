@@ -115,7 +115,7 @@ export default function BusinessDetailPage() {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <div className="eyebrow eyebrow--muted">Guest sentiment</div>
+              <div className="eyebrow eyebrow--muted">Reviews</div>
               <h2 className="section-title">Recent reviews</h2>
             </div>
           </div>
@@ -127,7 +127,7 @@ export default function BusinessDetailPage() {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <div className="eyebrow">Nearby fit</div>
+              <div className="eyebrow">Nearby restaurants</div>
               <h2 className="section-title">Recommended alternatives</h2>
             </div>
           </div>
@@ -144,14 +144,13 @@ export default function BusinessDetailPage() {
           restaurants={[business, ...recommendations]}
           selectedId={business.business_id}
           title={`Locate ${business.name}`}
-          subtitle="Click the main restaurant or a nearby recommendation to navigate between places."
+          subtitle="Select the restaurant or a nearby recommendation on the map to open its detail page."
         />
         <div className="panel">
-          <div className="eyebrow">Visit profile</div>
-          <h2 className="section-title">At-a-glance fit</h2>
+          <div className="eyebrow">Overview</div>
+          <h2 className="section-title">Quick facts</h2>
           <p className="section-copy">
-            A stronger business page combines performance data, map context, and editorial cues so the restaurant has
-            a real sense of place instead of reading like a spreadsheet row.
+            Key operating details and neighborhood context for a faster evaluation.
           </p>
           <div className="metrics-grid">
             <div className="metric-card">

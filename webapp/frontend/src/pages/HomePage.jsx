@@ -56,11 +56,11 @@ export default function HomePage() {
     <div>
       <section className="hero-card">
         <div>
-          <span className="eyebrow">Map-first city dining</span>
-          <h1 className="hero-title">Find restaurants that feel worth showing up for.</h1>
+          <span className="eyebrow">Discover restaurants</span>
+          <h1 className="hero-title">Find restaurants worth your time.</h1>
           <p className="hero-copy">
-            Search by location, preview the neighborhood on a live map, and move from broad discovery to a
-            restaurant detail page that feels curated instead of generic.
+            Search by location, explore the map, and move from discovery to detailed restaurant pages with clear,
+            reliable context.
           </p>
 
           <form className="search-form" onSubmit={onSubmit}>
@@ -83,7 +83,7 @@ export default function HomePage() {
         <RestaurantMap
           restaurants={featured}
           title={`Preview ${getMapQueryForLocation(city, state)}`}
-          subtitle="Click a point to inspect one of the featured Philadelphia restaurants."
+          subtitle="Select a location on the map to review one of the featured restaurants in this area."
         />
       </section>
 
@@ -92,16 +92,16 @@ export default function HomePage() {
           <div className="panel-header">
             <div>
               <div className="eyebrow eyebrow--muted">Featured now</div>
-              <h2 className="section-title">Professional picks with a strong point of view</h2>
+              <h2 className="section-title section-title--compact">Featured in Philadelphia</h2>
               <p className="section-copy">
-                Highlighting restaurants that look compelling right now, with room for API-backed rankings later.
+                A selection of standout restaurants based on current availability and quality signals.
               </p>
             </div>
           </div>
 
           {usingFallback ? (
             <div className="fallback-banner">
-              Using polished demo content because the featured-restaurants API is currently unavailable.
+              Featured results are temporarily using demo data while the live API is unavailable.
             </div>
           ) : null}
           {error && !usingFallback ? <div className="error-banner">{error}</div> : null}

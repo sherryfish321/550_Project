@@ -94,12 +94,12 @@ export default function SearchResultsPage() {
               <div className="eyebrow">Search results</div>
               <h1 className="detail-title">{city}, {state}</h1>
               <p className="section-copy">
-                Searching with {takeout === 'true' ? 'takeout-ready places only' : 'all available restaurant styles'}.
+                Showing {takeout === 'true' ? 'takeout-ready restaurants' : 'all restaurants'} for this search area.
               </p>
             </div>
             <div className="chip-row">
               <span className="chip">{restaurants.length} matches</span>
-              <span className="chip">{quality.length} quality picks</span>
+              <span className="chip">{quality.length} top rated</span>
               <span className={`chip ${takeout === 'true' ? 'chip--success' : ''}`}>
                 {takeout === 'true' ? 'Takeout filtered' : 'All service styles'}
               </span>
@@ -108,7 +108,7 @@ export default function SearchResultsPage() {
 
           {usingFallback ? (
             <div className="fallback-banner">
-              The live API did not fully resolve, so these results are powered by local demo content for testing.
+              Some results are currently powered by demo data while live search services are unavailable.
             </div>
           ) : null}
           {error && !usingFallback ? <div className="error-banner">{error}</div> : null}
@@ -123,13 +123,13 @@ export default function SearchResultsPage() {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <div className="eyebrow eyebrow--muted">Refined list</div>
-              <h2 className="section-title">High quality and high confidence</h2>
+              <div className="eyebrow eyebrow--muted">Top rated</div>
+              <h2 className="section-title">Highly rated restaurants</h2>
             </div>
           </div>
 
           {!error && quality.length === 0 ? (
-            <div className="empty-state">No high-quality restaurants matched this filter.</div>
+            <div className="empty-state">No highly rated restaurants matched this filter.</div>
           ) : null}
 
           <div className="results-stack">
@@ -147,11 +147,10 @@ export default function SearchResultsPage() {
           subtitle="Click restaurant points to jump into a detail page or open the spot in Google Maps."
         />
         <div className="panel">
-          <div className="eyebrow">Search lens</div>
-          <h2 className="section-title">Why this view works</h2>
+          <div className="eyebrow">Search summary</div>
+          <h2 className="section-title">Area overview</h2>
           <p className="section-copy">
-            The results page now behaves like a real product surface: geographic context on the right, strong cards on
-            the left, and reliable demo content if the API has a bad day.
+            Review the search area, compare the number of matches, and keep the map in view while narrowing options.
           </p>
           <div className="metrics-grid">
             <div className="metric-card">

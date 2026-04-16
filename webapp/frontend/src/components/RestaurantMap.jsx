@@ -78,9 +78,9 @@ export default function RestaurantMap({ restaurants, title, subtitle, selectedId
       const isActive = restaurant.business_id === (activeId || selectedId);
       const marker = L.circleMarker([restaurant.lat, restaurant.lng], {
         radius: isActive ? 10 : 8,
-        color: isActive ? '#6f2614' : '#b8502f',
+        color: isActive ? '#011f5b' : '#990000',
         weight: 2,
-        fillColor: isActive ? '#f3c676' : '#d6673d',
+        fillColor: isActive ? '#c1d7ff' : '#e8b6b6',
         fillOpacity: 0.95
       });
 

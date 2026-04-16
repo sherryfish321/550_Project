@@ -82,7 +82,7 @@ export default function App() {
               <span className="brand-mark__dot" />
               EatAtPenn
             </span>
-            <small>Intentional dining discovery for Philadelphia and beyond</small>
+            <small>Restaurant discovery for Philadelphia and beyond</small>
           </Link>
           <nav className="top-nav">
             <Link to="/">Discover</Link>

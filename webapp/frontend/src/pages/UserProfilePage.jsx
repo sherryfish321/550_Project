@@ -72,10 +72,10 @@ export default function UserProfilePage() {
     <div className="profile-grid">
       <div>
         <section className="profile-card">
-          <div className="eyebrow">Reviewer profile</div>
+          <div className="eyebrow">User profile</div>
           <h1 className="profile-title" style={{ marginTop: '12px' }}>Avery Bennett</h1>
           <p className="section-copy">
-            A profile surface designed to feel analytical and personal at the same time.
+            Review activity, top markets, and rating behavior for this user.
           </p>
           {usingFallback ? <div className="fallback-banner">{error}</div> : null}
 
@@ -104,7 +104,7 @@ export default function UserProfilePage() {
           <div className="panel-header">
             <div>
               <div className="eyebrow eyebrow--muted">Recent activity</div>
-              <h2 className="section-title">Where this user has been eating</h2>
+              <h2 className="section-title">Recent restaurant activity</h2>
             </div>
           </div>
           <div className="profile-stack">
@@ -124,11 +124,10 @@ export default function UserProfilePage() {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <div className="eyebrow">Behavior insight</div>
+              <div className="eyebrow">Rating behavior</div>
               <h2 className="section-title">Generous reviewers</h2>
               <p className="section-copy">
-                A <strong>generous reviewer</strong> is someone whose ratings tend to run above the average rating that
-                each business usually receives.
+                Generous reviewers are users whose ratings tend to run above a restaurant's typical average.
               </p>
             </div>
           </div>
@@ -152,7 +151,7 @@ export default function UserProfilePage() {
         <RestaurantMap
           restaurants={getAllMockRestaurants()}
           title={`Top reviewed city: ${getMapQueryForLocation(topCity[0]?.city || 'Philadelphia', 'PA')}`}
-          subtitle="A clickable city map still gives the profile page a spatial anchor without extra filler sections."
+          subtitle="Map view of the user's most reviewed city."
         />
       </div>
     </div>
