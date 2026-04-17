@@ -18,17 +18,17 @@ export default function UserProfilePage() {
     let isMounted = true;
 
     async function loadUserPage() {
-      try {
-        const defaultUser = userId ? null : await fetchJson('/users/default');
-        const resolvedUserId = userId || defaultUser?.user_id;
+      setLoading(true);
 
-        if (!resolvedUserId) {
-          throw new Error('No user could be resolved for the profile page.');
+      try {
+        if (!userId) {
+          throw new Error('No user ID was provided for this profile.');
         }
 
-        const [topCityData, activityData, generousData] = await Promise.allSettled([
-          fetchJson(`/users/${resolvedUserId}/top-city`),
-          fetchJson(`/users/${resolvedUserId}/activity?limit=20`),
+        const [userData, topCityData, activityData, generousData] = await Promise.allSettled([
+          fetchJson(`/users/${userId}`),
+          fetchJson(`/users/${userId}/top-city`),
+          fetchJson(`/users/${userId}/activity?limit=20`),
           fetchJson('/users/generous-reviewers?limit=20')
         ]);
 
@@ -36,16 +36,15 @@ export default function UserProfilePage() {
           return;
         }
 
-        setResolvedUser({
-          user_id: resolvedUserId,
-          name: defaultUser?.name || activityData.value?.[0]?.name || 'Reviewer'
-        });
+        setResolvedUser(userData.status === 'fulfilled' ? userData.value : null);
         setTopCity(topCityData.status === 'fulfilled' ? topCityData.value : []);
         setActivity(activityData.status === 'fulfilled' ? activityData.value : []);
         setGenerous(generousData.status === 'fulfilled' ? generousData.value : []);
 
-        if ([topCityData, activityData].some((result) => result.status === 'rejected')) {
-          setError('One or more core profile requests failed, so some sections may be empty.');
+        if ([userData, topCityData, activityData].some((result) => result.status === 'rejected')) {
+          const firstError = [userData, topCityData, activityData]
+            .find((result) => result.status === 'rejected');
+          setError(firstError?.reason?.message || 'One or more core profile requests failed, so some sections may be empty.');
         } else {
           setError('');
         }
@@ -103,8 +102,16 @@ export default function UserProfilePage() {
               <div className="metric-value">{topCity[0]?.city_count || 0}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Generous rank pool</div>
-              <div className="metric-value">{generous.length}</div>
+              <div className="metric-label">Review count</div>
+              <div className="metric-value">{resolvedUser.review_count ?? 0}</div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-label">Average stars</div>
+              <div className="metric-value">
+                {resolvedUser.average_stars !== null && resolvedUser.average_stars !== undefined
+                  ? Number(resolvedUser.average_stars).toFixed(2)
+                  : 'N/A'}
+              </div>
             </div>
           </div>
 

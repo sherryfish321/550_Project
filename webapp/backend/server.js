@@ -365,14 +365,31 @@ app.get('/api/users/default', async (_req, res) => {
       u.user_id,
       u.name
     FROM users AS u
-    WHERE u.review_count IS NOT NULL
-    ORDER BY u.review_count DESC, u.name ASC, u.user_id ASC
-    LIMIT 1
+    WHERE TRIM(u.user_id) = $1
   `;
 
-  return runQuery(res, queryText, [], {
+  return runQuery(res, queryText, ['srYOabB4V_vc6TvUz4jYJw'], {
     single: true,
-    notFoundMessage: 'No users found'
+    notFoundMessage: 'Default user not found'
+  });
+});
+
+app.get('/api/users/:userId', async (req, res) => {
+  const { userId } = req.params;
+
+  const queryText = `
+    SELECT
+      u.user_id,
+      u.name,
+      u.review_count::int AS review_count,
+      u.average_stars
+    FROM users AS u
+    WHERE LOWER(TRIM(u.user_id)) = LOWER(TRIM($1))
+  `;
+
+  return runQuery(res, queryText, [userId], {
+    single: true,
+    notFoundMessage: 'User not found'
   });
 });
 

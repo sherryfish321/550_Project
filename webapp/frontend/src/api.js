@@ -18,7 +18,18 @@ export async function fetchJson(path) {
   }
 
   if (!res.ok) {
-    throw new Error(`Request failed: ${res.status}`);
+    let message = `Request failed: ${res.status}`;
+
+    try {
+      const errorPayload = await res.json();
+      if (errorPayload?.error) {
+        message = errorPayload.error;
+      }
+    } catch (_error) {
+      // Ignore JSON parsing errors and keep the status-based fallback message.
+    }
+
+    throw new Error(message);
   }
   return res.json();
 }
