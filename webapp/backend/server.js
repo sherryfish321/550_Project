@@ -114,6 +114,126 @@ app.get('/api/businesses/search', async (req, res) => {
   return runQuery(res, queryText, [city, state, takeout ?? null, limit]);
 });
 
+app.get('/api/businesses/search-with-reviews', async (req, res) => {
+  const city = req.query.city?.trim();
+  const state = req.query.state?.trim()?.toUpperCase();
+  const takeout = parseBoolean(req.query.takeout);
+  const limit = parseInteger(req.query.limit, 10);
+  const reviewLimit = parseInteger(req.query.reviewLimit, 3, { min: 1, max: 5 });
+
+  if (!city) {
+    return badRequest(res, 'Query parameter "city" is required.');
+  }
+  if (!state) {
+    return badRequest(res, 'Query parameter "state" is required.');
+  }
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.latitude AS lat,
+      b.longitude AS lng,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout,
+      COALESCE(
+        json_agg(
+          json_build_object(
+            'review_id', rr.review_id,
+            'user_id', rr.user_id,
+            'name', rr.name,
+            'stars', rr.stars,
+            'useful', rr.useful,
+            'text', rr.text,
+            'review_date', rr.review_date
+          )
+          ORDER BY rr.review_date DESC, rr.review_id ASC
+        ) FILTER (WHERE rr.review_id IS NOT NULL),
+        '[]'::json
+      ) AS reviews_preview
+    FROM business AS b
+    LEFT JOIN LATERAL (
+      SELECT
+        r.review_id,
+        r.user_id,
+        u.name,
+        r.stars,
+        r.useful,
+        r.text,
+        r.review_date
+      FROM review AS r
+      JOIN users AS u
+        ON u.user_id = r.user_id
+      WHERE r.business_id = b.business_id
+      ORDER BY r.review_date DESC, r.review_id ASC
+      LIMIT $5
+    ) AS rr
+      ON true
+    WHERE LOWER(b.city) = LOWER($1)
+      AND UPPER(b.state) = UPPER($2)
+      AND ($3::boolean IS NULL OR b.restaurants_takeout = $3::boolean)
+    GROUP BY
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.latitude,
+      b.longitude,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    ORDER BY b.stars DESC, b.review_count DESC, b.name ASC
+    LIMIT $4
+  `;
+
+  return runQuery(res, queryText, [city, state, takeout ?? null, limit, reviewLimit]);
+});
+
+app.get('/api/businesses/search-by-name', async (req, res) => {
+  const name = req.query.name?.trim();
+  const limit = parseInteger(req.query.limit, 20);
+
+  if (!name) {
+    return badRequest(res, 'Query parameter "name" is required.');
+  }
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.latitude AS lat,
+      b.longitude AS lng,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    FROM business AS b
+    WHERE b.name ILIKE '%' || $1 || '%'
+    ORDER BY
+      CASE
+        WHEN LOWER(b.name) = LOWER($1) THEN 0
+        WHEN LOWER(b.name) LIKE LOWER($1) || '%' THEN 1
+        ELSE 2
+      END,
+      b.review_count DESC,
+      b.stars DESC,
+      b.name ASC
+    LIMIT $2
+  `;
+
+  return runQuery(res, queryText, [name, limit]);
+});
+
 app.get('/api/businesses/filter', async (req, res) => {
   const state = req.query.state?.trim()?.toUpperCase();
   const minStars = req.query.minStars !== undefined ? Number.parseFloat(req.query.minStars) : 0;
