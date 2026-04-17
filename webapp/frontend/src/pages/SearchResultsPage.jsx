@@ -101,25 +101,6 @@ export default function SearchResultsPage() {
             {restaurants.map((restaurant) => <RestaurantCard key={restaurant.business_id} restaurant={restaurant} />)}
           </div>
         </section>
-
-        <section className="panel">
-          <div className="panel-header">
-            <div>
-              <div className="eyebrow eyebrow--muted">Top rated</div>
-              <h2 className="section-title">Highly rated restaurants</h2>
-            </div>
-          </div>
-
-          {quality.length === 0 ? (
-            <div className="empty-state">No highly rated restaurants matched this filter.</div>
-          ) : null}
-
-          <div className="results-stack">
-            {quality.map((restaurant) => (
-              <RestaurantCard key={`quality-${restaurant.business_id}`} restaurant={restaurant} />
-            ))}
-          </div>
-        </section>
       </div>
 
       <div className="location-callout">
@@ -149,6 +130,25 @@ export default function SearchResultsPage() {
             </div>
           </div>
         </div>
+
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <div className="eyebrow eyebrow--muted">Top rated</div>
+              <h2 className="section-title">Highly rated restaurants</h2>
+            </div>
+          </div>
+
+          {quality.length === 0 ? (
+            <div className="empty-state">No highly rated restaurants matched this filter.</div>
+          ) : null}
+
+          <div className="results-stack">
+            {quality.map((restaurant) => (
+              <RestaurantCard key={`quality-${restaurant.business_id}`} restaurant={restaurant} />
+            ))}
+          </div>
+        </section>
       </div>
     </div>
   );

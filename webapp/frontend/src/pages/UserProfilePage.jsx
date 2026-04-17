@@ -142,6 +142,14 @@ export default function UserProfilePage() {
             ))}
           </div>
         </section>
+      </div>
+
+      <div className="location-callout">
+        <RestaurantMap
+          restaurants={activity}
+          title={`Top reviewed city: ${topCity[0]?.city || 'Unknown'}`}
+          subtitle="Map points are pulled from businesses in this user's live review activity when coordinates are available."
+        />
 
         <section className="panel">
           <div className="panel-header">
@@ -170,14 +178,6 @@ export default function UserProfilePage() {
             ))}
           </div>
         </section>
-      </div>
-
-      <div className="location-callout">
-        <RestaurantMap
-          restaurants={activity}
-          title={`Top reviewed city: ${topCity[0]?.city || 'Unknown'}`}
-          subtitle="Map points are pulled from businesses in this user's live review activity when coordinates are available."
-        />
       </div>
     </div>
   );
