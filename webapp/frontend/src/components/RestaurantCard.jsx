@@ -1,9 +1,9 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 
-export default function RestaurantCard({ restaurant }) {
+export default function RestaurantCard({ restaurant, compact = false, showReviewsPreview = false }) {
   return (
-    <article className="restaurant-card">
+    <article className={`restaurant-card ${compact ? 'restaurant-card--compact' : ''}`}>
       <div className="restaurant-card__top">
         <div>
           <div className="eyebrow">{restaurant.neighborhood || `${restaurant.city}, ${restaurant.state}`}</div>
@@ -32,6 +32,20 @@ export default function RestaurantCard({ restaurant }) {
         </span>
         {restaurant.vibe ? <span className="chip">{restaurant.vibe}</span> : null}
       </div>
+
+      {showReviewsPreview && restaurant.reviews_preview?.length ? (
+        <div className="review-preview-stack">
+          {restaurant.reviews_preview.map((review) => (
+            <div className="review-preview-card" key={review.review_id}>
+              <div className="review-preview-card__header">
+                <strong>{review.name}</strong>
+                <span className="muted-text">★ {review.stars}</span>
+              </div>
+              <p>{review.text}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
     </article>
   );
 }

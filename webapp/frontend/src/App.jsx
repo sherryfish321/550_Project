@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Routes, Route, Link, useNavigate } from 'react-router-dom';
 import HomePage from './pages/HomePage.jsx';
 import SearchResultsPage from './pages/SearchResultsPage.jsx';
+import RestaurantSearchPage from './pages/RestaurantSearchPage.jsx';
 import BusinessDetailPage from './pages/BusinessDetailPage.jsx';
 import UserProfilePage from './pages/UserProfilePage.jsx';
 import UserSearchPage from './pages/UserSearchPage.jsx';
@@ -208,11 +209,11 @@ export default function App() {
 
             <nav className="top-nav">
               <Link to="/">Discover</Link>
-              <Link to="/search?city=Philadelphia&state=PA&takeout=true">Search</Link>
+              <Link to="/search">Search</Link>
               <Link to="/users">Profiles</Link>
               <Link
                 className="top-nav__cta"
-                to={`/search?city=${encodeURIComponent(exploreLocation.city)}&state=${encodeURIComponent(exploreLocation.state)}&takeout=true`}
+                to={`/search/area?city=${encodeURIComponent(exploreLocation.city)}&state=${encodeURIComponent(exploreLocation.state)}&takeout=true`}
               >
                 Explore {exploreLocation.label}
               </Link>
@@ -257,12 +258,10 @@ export default function App() {
       <main className="page-shell">
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/search" element={<SearchResultsPage />} />
+          <Route path="/search" element={<RestaurantSearchPage />} />
+          <Route path="/search/area" element={<SearchResultsPage />} />
           <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
-          <Route
-            path="/users"
-            element={<UserSearchPage activeUser={activeUser} onSignIn={applySignedInUser} />}
-          />
+          <Route path="/users" element={<UserSearchPage onSignIn={applySignedInUser} />} />
           <Route path="/users/:userId" element={<UserProfilePage />} />
         </Routes>
       </main>

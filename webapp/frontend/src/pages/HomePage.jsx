@@ -46,7 +46,7 @@ export default function HomePage() {
 
   const onSubmit = (e) => {
     e.preventDefault();
-    navigate(`/search?city=${encodeURIComponent(city)}&state=${encodeURIComponent(state)}&takeout=${takeout}`);
+    navigate(`/search/area?city=${encodeURIComponent(city)}&state=${encodeURIComponent(state)}&takeout=${takeout}`);
   };
 
   return (
@@ -84,7 +84,7 @@ export default function HomePage() {
         />
       </section>
 
-      <section className="grid-two">
+      <section className="featured-band">
         <div className="panel">
           <div className="panel-header">
             <div>
@@ -100,8 +100,10 @@ export default function HomePage() {
           {!loading && featured.length === 0 ? <div className="empty-state">No featured restaurants available right now.</div> : null}
 
           {loading ? <Loading /> : (
-            <div className="results-stack">
-              {featured.map((restaurant) => <RestaurantCard key={restaurant.business_id} restaurant={restaurant} />)}
+            <div className="featured-row">
+              {featured.map((restaurant) => (
+                <RestaurantCard key={restaurant.business_id} restaurant={restaurant} compact />
+              ))}
             </div>
           )}
         </div>

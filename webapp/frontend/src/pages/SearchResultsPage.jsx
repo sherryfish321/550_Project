@@ -29,8 +29,8 @@ export default function SearchResultsPage() {
 
       try {
         const [searchResults, qualityResults] = await Promise.allSettled([
-          fetchJson(`/businesses/search?city=${encodeURIComponent(city)}&state=${encodeURIComponent(state)}&takeout=${takeout}&limit=20`),
-          fetchJson(`/businesses/filter?state=${encodeURIComponent(state)}&minStars=4&minReviews=50&isOpen=true&limit=20`)
+          fetchJson(`/businesses/search-with-reviews?city=${encodeURIComponent(city)}&state=${encodeURIComponent(state)}&takeout=${takeout}&limit=10&reviewLimit=3`),
+          fetchJson(`/businesses/filter?state=${encodeURIComponent(state)}&minStars=4&minReviews=50&isOpen=true&limit=10`)
         ]);
 
         if (!isMounted) {
@@ -81,7 +81,7 @@ export default function SearchResultsPage() {
               <div className="eyebrow">Search results</div>
               <h1 className="detail-title">{city}, {state}</h1>
               <p className="section-copy">
-                Showing {takeout === 'true' ? 'takeout-ready restaurants' : 'all restaurants'} for this search area.
+                Showing {takeout === 'true' ? 'takeout-ready restaurants' : 'all restaurants'} in this area, each with a few recent reviews.
               </p>
             </div>
             <div className="chip-row">
@@ -94,11 +94,16 @@ export default function SearchResultsPage() {
           </div>
 
           {error ? <div className="error-banner">{error}</div> : null}
-
           {restaurants.length === 0 ? <div className="empty-state">No restaurants matched this search.</div> : null}
 
           <div className="results-stack">
-            {restaurants.map((restaurant) => <RestaurantCard key={restaurant.business_id} restaurant={restaurant} />)}
+            {restaurants.map((restaurant) => (
+              <RestaurantCard
+                key={restaurant.business_id}
+                restaurant={restaurant}
+                showReviewsPreview
+              />
+            ))}
           </div>
         </section>
       </div>
@@ -145,7 +150,7 @@ export default function SearchResultsPage() {
 
           <div className="results-stack">
             {quality.map((restaurant) => (
-              <RestaurantCard key={`quality-${restaurant.business_id}`} restaurant={restaurant} />
+              <RestaurantCard key={`quality-${restaurant.business_id}`} restaurant={restaurant} compact />
             ))}
           </div>
         </section>

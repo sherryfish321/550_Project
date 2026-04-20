@@ -494,6 +494,16 @@ input {
   margin-top: 30px;
 }
 
+.featured-band {
+  margin-top: 30px;
+}
+
+.featured-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
 .search-layout,
 .detail-grid,
 .profile-grid {
@@ -544,6 +554,14 @@ input {
   transform: translateY(-3px);
   box-shadow: 0 18px 40px rgba(7, 25, 61, 0.12);
   border-color: rgba(1, 31, 91, 0.18);
+}
+
+.restaurant-card--compact {
+  padding: 18px;
+}
+
+.restaurant-card--compact h3 {
+  font-size: 1.28rem;
 }
 
 .restaurant-card__top {
@@ -716,6 +734,32 @@ input {
   margin: 0;
   color: var(--ink-soft);
   line-height: 1.7;
+}
+
+.review-preview-stack {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.review-preview-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(1, 31, 91, 0.1);
+}
+
+.review-preview-card__header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.review-preview-card p {
+  margin: 0;
+  color: var(--ink-soft);
+  line-height: 1.6;
 }
 
 .loading-card {
