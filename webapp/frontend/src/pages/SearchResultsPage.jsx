@@ -29,7 +29,7 @@ export default function SearchResultsPage() {
 
       try {
         const [searchResults, qualityResults] = await Promise.allSettled([
-          fetchJson(`/businesses/search-with-reviews?city=${encodeURIComponent(city)}&state=${encodeURIComponent(state)}&takeout=${takeout}&limit=10&reviewLimit=3`),
+          fetchJson(`/businesses/search?city=${encodeURIComponent(city)}&state=${encodeURIComponent(state)}&takeout=${takeout}&limit=10`),
           fetchJson(`/businesses/filter?state=${encodeURIComponent(state)}&minStars=4&minReviews=50&isOpen=true&limit=10`)
         ]);
 

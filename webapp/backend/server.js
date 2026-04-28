@@ -559,6 +559,114 @@ app.get('/api/analytics/business-distribution', async (req, res) => {
   return runQuery(res, queryText, [state ?? null, minCount]);
 });
 
+app.get('/api/analytics/philadelphia-most-reviewed', async (req, res) => {
+  const limit = parseInteger(req.query.limit, 10);
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    FROM business AS b
+    WHERE LOWER(TRIM(b.city)) = 'philadelphia'
+      AND UPPER(TRIM(b.state)) = 'PA'
+    ORDER BY b.review_count DESC, b.stars DESC, b.name ASC
+    LIMIT $1
+  `;
+
+  return runQuery(res, queryText, [limit]);
+});
+
+app.get('/api/analytics/philadelphia-top-rated', async (req, res) => {
+  const limit = parseInteger(req.query.limit, 10);
+  const minReviews = parseInteger(req.query.minReviews, 50, { min: 1, max: 1000000 });
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    FROM business AS b
+    WHERE LOWER(TRIM(b.city)) = 'philadelphia'
+      AND UPPER(TRIM(b.state)) = 'PA'
+      AND b.review_count >= $2
+    ORDER BY b.stars DESC, b.review_count DESC, b.name ASC
+    LIMIT $1
+  `;
+
+  return runQuery(res, queryText, [limit, minReviews]);
+});
+
+app.get('/api/analytics/philadelphia-takeout', async (req, res) => {
+  const limit = parseInteger(req.query.limit, 10);
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    FROM business AS b
+    WHERE LOWER(TRIM(b.city)) = 'philadelphia'
+      AND UPPER(TRIM(b.state)) = 'PA'
+      AND b.restaurants_takeout = true
+      AND b.review_count >= 25
+    ORDER BY b.stars DESC, b.review_count DESC, b.name ASC
+    LIMIT $1
+  `;
+
+  return runQuery(res, queryText, [limit]);
+});
+
+app.get('/api/analytics/upenn-nearby', async (req, res) => {
+  const limit = parseInteger(req.query.limit, 10);
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout,
+      ROUND(
+        SQRT(
+          POWER(b.latitude - 39.9522, 2) +
+          POWER(b.longitude - (-75.1932), 2)
+        )::numeric,
+        4
+      )::float AS campus_distance
+    FROM business AS b
+    WHERE LOWER(TRIM(b.city)) = 'philadelphia'
+      AND UPPER(TRIM(b.state)) = 'PA'
+      AND b.latitude IS NOT NULL
+      AND b.longitude IS NOT NULL
+    ORDER BY campus_distance ASC, b.stars DESC, b.review_count DESC, b.name ASC
+    LIMIT $1
+  `;
+
+  return runQuery(res, queryText, [limit]);
+});
+
 app.get('/api/test-db', async (_req, res) => {
   try {
     const result = await pool.query('SELECT NOW();');

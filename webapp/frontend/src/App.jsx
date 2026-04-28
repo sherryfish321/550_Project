@@ -6,6 +6,7 @@ import RestaurantSearchPage from './pages/RestaurantSearchPage.jsx';
 import BusinessDetailPage from './pages/BusinessDetailPage.jsx';
 import UserProfilePage from './pages/UserProfilePage.jsx';
 import UserSearchPage from './pages/UserSearchPage.jsx';
+import InsightsPage from './pages/InsightsPage.jsx';
 import { getCityCenters } from './mockData.js';
 import { fetchJson } from './api.js';
 
@@ -210,6 +211,7 @@ export default function App() {
             <nav className="top-nav">
               <Link to="/">Discover</Link>
               <Link to="/search">Search</Link>
+              <Link to="/insights">Insights</Link>
               <Link to="/users">Profiles</Link>
               <Link
                 className="top-nav__cta"
@@ -260,6 +262,7 @@ export default function App() {
           <Route path="/" element={<HomePage />} />
           <Route path="/search" element={<RestaurantSearchPage />} />
           <Route path="/search/area" element={<SearchResultsPage />} />
+          <Route path="/insights" element={<InsightsPage />} />
           <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
           <Route path="/users" element={<UserSearchPage onSignIn={applySignedInUser} />} />
           <Route path="/users/:userId" element={<UserProfilePage />} />
