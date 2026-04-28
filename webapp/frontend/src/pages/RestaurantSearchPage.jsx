@@ -5,13 +5,30 @@ import RestaurantCard from '../components/RestaurantCard.jsx';
 import Loading from '../components/Loading.jsx';
 
 const CUISINE_PRESETS = [
+  { label: 'American', emoji: '🍔', vibe: 'Reliable crowd favorite', accent: 'sunset' },
+  { label: 'Breakfast', emoji: '🍳', vibe: 'Easy morning pick', accent: 'gold' },
+  { label: 'Brunch', emoji: '🥞', vibe: 'Weekend crowd-pleaser', accent: 'gold' },
+  { label: 'Burgers', emoji: '🍔', vibe: 'Casual and satisfying', accent: 'sunset' },
+  { label: 'Sandwiches', emoji: '🥪', vibe: 'Quick bite energy', accent: 'latte' },
   { label: 'Pizza', emoji: '🍕', vibe: 'Late-night classic', accent: 'sunset' },
   { label: 'Sushi', emoji: '🍣', vibe: 'Fresh and polished', accent: 'ocean' },
-  { label: 'Cafe', emoji: '☕', vibe: 'Slow morning energy', accent: 'latte' },
-  { label: 'Brunch', emoji: '🥞', vibe: 'Weekend crowd-pleaser', accent: 'gold' },
-  { label: 'Dessert', emoji: '🍰', vibe: 'Sweet ending', accent: 'berry' },
+  { label: 'Japanese', emoji: '🍱', vibe: 'Clean and composed', accent: 'ocean' },
+  { label: 'Chinese', emoji: '🥡', vibe: 'Comforting and shareable', accent: 'berry' },
+  { label: 'Korean', emoji: '🍲', vibe: 'Bold table energy', accent: 'orchid' },
   { label: 'Thai', emoji: '🍜', vibe: 'Bold and bright', accent: 'orchid' },
+  { label: 'Vietnamese', emoji: '🍲', vibe: 'Fresh and aromatic', accent: 'garden' },
+  { label: 'Indian', emoji: '🍛', vibe: 'Spiced and warming', accent: 'sunset' },
   { label: 'Mexican', emoji: '🌮', vibe: 'Lively and shareable', accent: 'sunset' },
+  { label: 'Italian', emoji: '🍝', vibe: 'Cozy dinner classic', accent: 'berry' },
+  { label: 'Mediterranean', emoji: '🥙', vibe: 'Bright and savory', accent: 'garden' },
+  { label: 'Seafood', emoji: '🦐', vibe: 'Fresh catch feeling', accent: 'ocean' },
+  { label: 'Steakhouses', emoji: '🥩', vibe: 'Big-night dinner', accent: 'midnight' },
+  { label: 'Bars', emoji: '🍸', vibe: 'After-hours friendly', accent: 'midnight' },
+  { label: 'Cafe', emoji: '☕', vibe: 'Slow morning energy', accent: 'latte' },
+  { label: 'Bubble Tea', emoji: '🧋', vibe: 'Sweet drink stop', accent: 'berry' },
+  { label: 'Bakery', emoji: '🥐', vibe: 'Fresh pastry pull', accent: 'gold' },
+  { label: 'Dessert', emoji: '🍰', vibe: 'Sweet ending', accent: 'berry' },
+  { label: 'Ice Cream', emoji: '🍦', vibe: 'Cold sweet treat', accent: 'ocean' },
   { label: 'Vegan', emoji: '🥗', vibe: 'Fresh and feel-good', accent: 'garden' }
 ];
 
@@ -277,7 +294,7 @@ export default function RestaurantSearchPage() {
                 id="restaurant-category-search"
                 value={category}
                 onChange={(event) => setCategory(event.target.value)}
-                placeholder="Pizza, Sushi, Cafe, Vegan..."
+                placeholder="Pizza, Sushi, Cafe, Vegan, Bubble Tea..."
               />
             </div>
 
