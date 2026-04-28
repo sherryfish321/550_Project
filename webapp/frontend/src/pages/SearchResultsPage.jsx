@@ -11,8 +11,8 @@ function useQuery() {
 
 export default function SearchResultsPage() {
   const query = useQuery();
-  const city = query.get('city') || 'Philadelphia';
-  const state = query.get('state') || 'PA';
+  const city = query.get('city')?.trim() || '';
+  const state = query.get('state')?.trim() || '';
   const takeout = query.get('takeout') || 'true';
 
   const [restaurants, setRestaurants] = useState([]);
@@ -28,19 +28,38 @@ export default function SearchResultsPage() {
       setError('');
 
       try {
-        const [searchResults, qualityResults] = await Promise.allSettled([
-          fetchJson(`/businesses/search?city=${encodeURIComponent(city)}&state=${encodeURIComponent(state)}&takeout=${takeout}&limit=10`),
-          fetchJson(`/businesses/filter?state=${encodeURIComponent(state)}&minStars=4&minReviews=50&isOpen=true&limit=10`)
-        ]);
+        const searchParams = new URLSearchParams({
+          takeout,
+          limit: '10'
+        });
+        if (city) {
+          searchParams.set('city', city);
+        }
+        if (state) {
+          searchParams.set('state', state);
+        }
+
+        const requests = [
+          fetchJson(`/businesses/search?${searchParams.toString()}`)
+        ];
+
+        if (state) {
+          requests.push(
+            fetchJson(`/businesses/filter?state=${encodeURIComponent(state)}&minStars=4&minReviews=50&isOpen=true&limit=10`)
+          );
+        }
+
+        const [searchResults, qualityResults] = await Promise.allSettled(requests);
 
         if (!isMounted) {
           return;
         }
 
         setRestaurants(searchResults.status === 'fulfilled' ? searchResults.value : []);
-        setQuality(qualityResults.status === 'fulfilled' ? qualityResults.value : []);
+        setQuality(qualityResults?.status === 'fulfilled' ? qualityResults.value : []);
 
         const errors = [searchResults, qualityResults]
+          .filter(Boolean)
           .filter((result) => result.status === 'rejected')
           .map((result) => result.reason?.message || 'Unknown request error');
 
@@ -79,14 +98,14 @@ export default function SearchResultsPage() {
           <div className="panel-header">
             <div>
               <div className="eyebrow">Search results</div>
-              <h1 className="detail-title">{city}, {state}</h1>
+              <h1 className="detail-title">{[city, state].filter(Boolean).join(', ') || 'Search results'}</h1>
               <p className="section-copy">
-                Showing {takeout === 'true' ? 'takeout-ready restaurants' : 'all restaurants'} in this area, each with a few recent reviews.
+                Showing {takeout === 'true' ? 'takeout-ready restaurants' : 'all restaurants'} for this search, each with a few recent reviews.
               </p>
             </div>
             <div className="chip-row">
               <span className="chip">{restaurants.length} matches</span>
-              <span className="chip">{quality.length} top rated</span>
+              <span className="chip">{state ? `${quality.length} top rated` : 'State filter not set'}</span>
               <span className={`chip ${takeout === 'true' ? 'chip--success' : ''}`}>
                 {takeout === 'true' ? 'Takeout filtered' : 'All service styles'}
               </span>
@@ -123,11 +142,11 @@ export default function SearchResultsPage() {
           <div className="metrics-grid">
             <div className="metric-card">
               <div className="metric-label">Query city</div>
-              <div className="metric-value">{city}</div>
+              <div className="metric-value">{city || 'Any'}</div>
             </div>
             <div className="metric-card">
               <div className="metric-label">State</div>
-              <div className="metric-value">{state}</div>
+              <div className="metric-value">{state || 'Any'}</div>
             </div>
             <div className="metric-card">
               <div className="metric-label">Mode</div>
@@ -144,7 +163,9 @@ export default function SearchResultsPage() {
             </div>
           </div>
 
-          {quality.length === 0 ? (
+          {!state ? (
+            <div className="empty-state">Add a state to unlock the highly rated comparison list.</div>
+          ) : quality.length === 0 ? (
             <div className="empty-state">No highly rated restaurants matched this filter.</div>
           ) : null}
 

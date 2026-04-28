@@ -1,35 +1,66 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { fetchJson } from '../api.js';
 import Loading from '../components/Loading.jsx';
 import RestaurantMap from '../components/RestaurantMap.jsx';
+import RestaurantCard from '../components/RestaurantCard.jsx';
+
+function buildSummary(user, topCity, tasteProfile) {
+  const pieces = [];
+
+  if (topCity?.city) {
+    pieces.push(`Mostly reviews restaurants in ${topCity.city}.`);
+  }
+
+  if (tasteProfile?.avg_stars_given !== null && tasteProfile?.avg_stars_given !== undefined) {
+    const avg = Number(tasteProfile.avg_stars_given);
+    if (avg >= 4) {
+      pieces.push('Tends to give strong ratings.');
+    } else if (avg <= 3) {
+      pieces.push('Usually rates places more critically.');
+    } else {
+      pieces.push('Has a balanced rating style.');
+    }
+  }
+
+  if (tasteProfile?.takeout_reviews > 0 && tasteProfile?.activity_count > 0) {
+    const share = tasteProfile.takeout_reviews / tasteProfile.activity_count;
+    if (share >= 0.5) {
+      pieces.push('Often reviews takeout-friendly spots.');
+    }
+  }
+
+  return pieces.join(' ') || `${user?.name || 'This reviewer'} has recent dining activity worth exploring.`;
+}
 
 export default function UserProfilePage() {
   const { userId } = useParams();
   const [resolvedUser, setResolvedUser] = useState(null);
-  const [topCity, setTopCity] = useState([]);
+  const [topCity, setTopCity] = useState(null);
   const [activity, setActivity] = useState([]);
-  const [generous, setGenerous] = useState([]);
+  const [tasteProfile, setTasteProfile] = useState(null);
+  const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [generousError, setGenerousError] = useState('');
 
   useEffect(() => {
     let isMounted = true;
 
     async function loadUserPage() {
       setLoading(true);
+      setError('');
 
       try {
         if (!userId) {
           throw new Error('No user ID was provided for this profile.');
         }
 
-        const [userData, topCityData, activityData, generousData] = await Promise.allSettled([
+        const [userData, topCityData, activityData, tasteData, recommendationData] = await Promise.allSettled([
           fetchJson(`/users/${userId}`),
           fetchJson(`/users/${userId}/top-city`),
           fetchJson(`/users/${userId}/activity?limit=20`),
-          fetchJson('/users/generous-reviewers?limit=20')
+          fetchJson(`/users/${userId}/taste-profile`),
+          fetchJson(`/users/${userId}/recommendations?limit=6`)
         ]);
 
         if (!isMounted) {
@@ -37,32 +68,25 @@ export default function UserProfilePage() {
         }
 
         setResolvedUser(userData.status === 'fulfilled' ? userData.value : null);
-        setTopCity(topCityData.status === 'fulfilled' ? topCityData.value : []);
+        setTopCity(topCityData.status === 'fulfilled' ? topCityData.value?.[0] ?? null : null);
         setActivity(activityData.status === 'fulfilled' ? activityData.value : []);
-        setGenerous(generousData.status === 'fulfilled' ? generousData.value : []);
+        setTasteProfile(tasteData.status === 'fulfilled' ? tasteData.value : null);
+        setRecommendations(recommendationData.status === 'fulfilled' ? recommendationData.value : []);
 
-        if ([userData, topCityData, activityData].some((result) => result.status === 'rejected')) {
-          const firstError = [userData, topCityData, activityData]
+        if ([userData, topCityData, activityData, tasteData].some((result) => result.status === 'rejected')) {
+          const firstError = [userData, topCityData, activityData, tasteData]
             .find((result) => result.status === 'rejected');
-          setError(firstError?.reason?.message || 'One or more core profile requests failed, so some sections may be empty.');
-        } else {
-          setError('');
-        }
-
-        if (generousData.status === 'rejected') {
-          setGenerousError('Generous reviewers are unavailable right now.');
-        } else {
-          setGenerousError('');
+          setError(firstError?.reason?.message || 'Some profile sections could not be loaded.');
         }
       } catch (err) {
         if (isMounted) {
           console.error(err);
           setResolvedUser(null);
-          setTopCity([]);
+          setTopCity(null);
           setActivity([]);
-          setGenerous([]);
+          setTasteProfile(null);
+          setRecommendations([]);
           setError(err.message || 'Unable to load user profile.');
-          setGenerousError('');
         }
       } finally {
         if (isMounted) {
@@ -78,6 +102,11 @@ export default function UserProfilePage() {
     };
   }, [userId]);
 
+  const profileSummary = useMemo(
+    () => buildSummary(resolvedUser, topCity, tasteProfile),
+    [resolvedUser, topCity, tasteProfile]
+  );
+
   if (loading) return <Loading />;
   if (!resolvedUser) return <p>User not found.</p>;
 
@@ -85,21 +114,19 @@ export default function UserProfilePage() {
     <div className="profile-grid">
       <div>
         <section className="profile-card">
-          <div className="eyebrow">User profile</div>
+          <div className="eyebrow">Reviewer profile</div>
           <h1 className="profile-title" style={{ marginTop: '12px' }}>{resolvedUser.name}</h1>
-          <p className="section-copy">
-            Review activity, top markets, and rating behavior for this user.
-          </p>
+          <p className="section-copy">{profileSummary}</p>
           {error ? <div className="error-banner">{error}</div> : null}
 
           <div className="detail-metrics" style={{ marginTop: '18px' }}>
             <div className="metric-card">
               <div className="metric-label">Top city</div>
-              <div className="metric-value">{topCity[0]?.city || 'Unknown'}</div>
+              <div className="metric-value">{topCity?.city || 'Unknown'}</div>
             </div>
             <div className="metric-card">
               <div className="metric-label">Reviews there</div>
-              <div className="metric-value">{topCity[0]?.city_count || 0}</div>
+              <div className="metric-value">{topCity?.city_count || 0}</div>
             </div>
             <div className="metric-card">
               <div className="metric-label">Review count</div>
@@ -115,17 +142,24 @@ export default function UserProfilePage() {
             </div>
           </div>
 
-          <p className="muted-text" style={{ marginTop: '16px' }}>
-            <strong>Generous rank pool</strong> is the number of reviewers currently identified as generous reviewers in
-            this view.
-          </p>
+          <div className="profile-journal-cta">
+            <div>
+              <div className="eyebrow eyebrow--muted">Food memory board</div>
+              <p className="section-copy">
+                Turn daily meals into a collectible monthly calendar with uploaded food stamps.
+              </p>
+            </div>
+            <Link className="btn btn-primary" to={`/users/${userId}/journal`}>
+              Open food journal
+            </Link>
+          </div>
         </section>
 
         <section className="panel">
           <div className="panel-header">
             <div>
               <div className="eyebrow eyebrow--muted">Recent activity</div>
-              <h2 className="section-title">Recent restaurant activity</h2>
+              <h2 className="section-title">Latest reviewed restaurants</h2>
             </div>
           </div>
           <div className="profile-stack">
@@ -147,36 +181,64 @@ export default function UserProfilePage() {
       <div className="location-callout">
         <RestaurantMap
           restaurants={activity}
-          title={`Top reviewed city: ${topCity[0]?.city || 'Unknown'}`}
-          subtitle="Map points are pulled from businesses in this user's live review activity when coordinates are available."
+          title={topCity?.city ? `Recent activity around ${topCity.city}` : 'Recent activity map'}
+          subtitle="Map points come from businesses this reviewer has visited recently."
         />
 
         <section className="panel">
           <div className="panel-header">
             <div>
-              <div className="eyebrow">Rating behavior</div>
-              <h2 className="section-title">Generous reviewers</h2>
+              <div className="eyebrow">Taste profile</div>
+              <h2 className="section-title">Dining patterns</h2>
               <p className="section-copy">
-                Generous reviewers are active users whose average rating trends above the platform-wide business average.
+                A quick snapshot of how this reviewer tends to explore restaurants.
               </p>
             </div>
           </div>
-          <div className="profile-stack">
-            {generousError ? <div className="empty-state">{generousError}</div> : null}
-            {!generousError && generous.length === 0 ? <div className="empty-state">No generous reviewers found.</div> : null}
-            {generous.map((row) => (
-              <div key={row.user_id} className="restaurant-card">
-                <div className="restaurant-card__top">
-                  <div>
-                    <div className="eyebrow">{row.user_id}</div>
-                    <h3 style={{ marginTop: '10px' }}>{row.name}</h3>
-                  </div>
-                  <div className="restaurant-card__score">{row.total_reviews} reviews</div>
-                </div>
-                <p className="muted-text">Average rating: {Number(row.average_stars).toFixed(2)}</p>
+
+          <div className="metrics-grid">
+            <div className="metric-card">
+              <div className="metric-label">Avg stars given</div>
+              <div className="metric-value">
+                {tasteProfile?.avg_stars_given !== null && tasteProfile?.avg_stars_given !== undefined
+                  ? Number(tasteProfile.avg_stars_given).toFixed(2)
+                  : 'N/A'}
               </div>
-            ))}
+            </div>
+            <div className="metric-card">
+              <div className="metric-label">Takeout reviews</div>
+              <div className="metric-value">{tasteProfile?.takeout_reviews ?? 0}</div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-label">Open-spot reviews</div>
+              <div className="metric-value">{tasteProfile?.open_spot_reviews ?? 0}</div>
+            </div>
+            <div className="metric-card">
+              <div className="metric-label">Tracked activity</div>
+              <div className="metric-value">{tasteProfile?.activity_count ?? 0}</div>
+            </div>
           </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-header">
+            <div>
+              <div className="eyebrow">Recommended next</div>
+              <h2 className="section-title">Restaurants this reviewer may like</h2>
+              <p className="section-copy">
+                Suggested from the reviewer&apos;s most active city, excluding places they have already reviewed.
+              </p>
+            </div>
+          </div>
+          {recommendations.length === 0 ? (
+            <div className="empty-state">No tailored recommendations are available for this reviewer yet.</div>
+          ) : (
+            <div className="featured-row">
+              {recommendations.map((restaurant) => (
+                <RestaurantCard key={`recommended-${restaurant.business_id}`} restaurant={restaurant} compact />
+              ))}
+            </div>
+          )}
         </section>
       </div>
     </div>

@@ -86,11 +86,8 @@ app.get('/api/businesses/search', async (req, res) => {
   const takeout = parseBoolean(req.query.takeout);
   const limit = parseInteger(req.query.limit, 20);
 
-  if (!city) {
-    return badRequest(res, 'Query parameter "city" is required.');
-  }
-  if (!state) {
-    return badRequest(res, 'Query parameter "state" is required.');
+  if (!city && !state) {
+    return badRequest(res, 'At least one of "city" or "state" is required.');
   }
 
   const queryText = `
@@ -104,14 +101,14 @@ app.get('/api/businesses/search', async (req, res) => {
       b.is_open,
       b.restaurants_takeout
     FROM business AS b
-    WHERE LOWER(b.city) = LOWER($1)
-      AND UPPER(b.state) = UPPER($2)
+    WHERE ($1::text IS NULL OR LOWER(b.city) = LOWER($1))
+      AND ($2::text IS NULL OR UPPER(b.state) = UPPER($2))
       AND ($3::boolean IS NULL OR b.restaurants_takeout = $3::boolean)
     ORDER BY b.stars DESC, b.review_count DESC, b.name ASC
     LIMIT $4
   `;
 
-  return runQuery(res, queryText, [city, state, takeout ?? null, limit]);
+  return runQuery(res, queryText, [city ?? null, state ?? null, takeout ?? null, limit]);
 });
 
 app.get('/api/businesses/search-with-reviews', async (req, res) => {
@@ -232,6 +229,51 @@ app.get('/api/businesses/search-by-name', async (req, res) => {
   `;
 
   return runQuery(res, queryText, [name, limit]);
+});
+
+app.get('/api/businesses/search-by-category', async (req, res) => {
+  const category = req.query.category?.trim();
+  const city = req.query.city?.trim();
+  const state = req.query.state?.trim()?.toUpperCase();
+  const takeout = parseBoolean(req.query.takeout);
+  const limit = parseInteger(req.query.limit, 20);
+
+  if (!category) {
+    return badRequest(res, 'Query parameter "category" is required.');
+  }
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.latitude AS lat,
+      b.longitude AS lng,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout,
+      b.categories
+    FROM business AS b
+    WHERE b.categories ILIKE '%' || $1 || '%'
+      AND ($2::text IS NULL OR LOWER(b.city) = LOWER($2))
+      AND ($3::text IS NULL OR UPPER(b.state) = UPPER($3))
+      AND ($4::boolean IS NULL OR b.restaurants_takeout = $4::boolean)
+    ORDER BY
+      CASE
+        WHEN b.categories ILIKE $1 || ',%' THEN 0
+        WHEN b.categories ILIKE '%,' || $1 || ',%' THEN 1
+        ELSE 2
+      END,
+      b.stars DESC,
+      b.review_count DESC,
+      b.name ASC
+    LIMIT $5
+  `;
+
+  return runQuery(res, queryText, [category, city ?? null, state ?? null, takeout ?? null, limit]);
 });
 
 app.get('/api/businesses/filter', async (req, res) => {
@@ -488,7 +530,7 @@ app.get('/api/users/default', async (_req, res) => {
     WHERE TRIM(u.user_id) = $1
   `;
 
-  return runQuery(res, queryText, ['srYOabB4V_vc6TvUz4jYJw'], {
+  return runQuery(res, queryText, ['pb4r35GQnVCsfM8My6IHJw'], {
     single: true,
     notFoundMessage: 'Default user not found'
   });
@@ -534,6 +576,75 @@ app.get('/api/users/:userId/activity', async (req, res) => {
       ON r.business_id = b.business_id
     WHERE u.user_id = $1
     ORDER BY r.review_date DESC, r.review_id ASC
+    LIMIT $2
+  `;
+
+  return runQuery(res, queryText, [userId, limit]);
+});
+
+app.get('/api/users/:userId/taste-profile', async (req, res) => {
+  const { userId } = req.params;
+
+  const queryText = `
+    SELECT
+      COUNT(*)::int AS activity_count,
+      ROUND(AVG(r.stars)::numeric, 2)::float AS avg_stars_given,
+      COUNT(*) FILTER (WHERE b.restaurants_takeout = true)::int AS takeout_reviews,
+      COUNT(*) FILTER (WHERE b.is_open = 1)::int AS open_spot_reviews
+    FROM review AS r
+    JOIN business AS b
+      ON b.business_id = r.business_id
+    WHERE r.user_id = $1
+  `;
+
+  return runQuery(res, queryText, [userId], {
+    single: true,
+    notFoundMessage: 'Taste profile not found'
+  });
+});
+
+app.get('/api/users/:userId/recommendations', async (req, res) => {
+  const { userId } = req.params;
+  const limit = parseInteger(req.query.limit, 10);
+
+  const queryText = `
+    WITH top_city AS (
+      SELECT
+        b.city,
+        b.state,
+        COUNT(*) AS city_count
+      FROM review AS r
+      JOIN business AS b
+        ON b.business_id = r.business_id
+      WHERE r.user_id = $1
+      GROUP BY b.city, b.state
+      ORDER BY city_count DESC, b.city ASC
+      LIMIT 1
+    ),
+    reviewed_businesses AS (
+      SELECT DISTINCT r.business_id
+      FROM review AS r
+      WHERE r.user_id = $1
+    )
+    SELECT
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state,
+      b.stars,
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
+    FROM business AS b
+    JOIN top_city AS tc
+      ON b.city = tc.city
+     AND b.state = tc.state
+    LEFT JOIN reviewed_businesses AS rb
+      ON rb.business_id = b.business_id
+    WHERE rb.business_id IS NULL
+      AND b.review_count >= 25
+    ORDER BY b.stars DESC, b.review_count DESC, b.name ASC
     LIMIT $2
   `;
 

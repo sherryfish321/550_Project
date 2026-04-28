@@ -14,7 +14,7 @@ export default function UserSearchPage({ onSignIn }) {
 
     const trimmedId = searchId.trim();
     if (!trimmedId) {
-      setSearchError('Enter a user ID to look up a profile.');
+      setSearchError('Enter a reviewer ID to look up a profile.');
       setSearchPreview(null);
       return;
     }
@@ -38,9 +38,9 @@ export default function UserSearchPage({ onSignIn }) {
       <div className="panel-header">
         <div>
           <div className="eyebrow">Profiles</div>
-          <h1 className="detail-title">Search for a user profile</h1>
+          <h1 className="detail-title">Search for a reviewer profile</h1>
           <p className="section-copy">
-            Enter a user ID to check that the account exists, then open the full profile page.
+            Use a reviewer ID to jump directly into that reviewer&apos;s profile page.
           </p>
         </div>
       </div>
@@ -52,11 +52,11 @@ export default function UserSearchPage({ onSignIn }) {
             id="search-user-id"
             value={searchId}
             onChange={(event) => setSearchId(event.target.value)}
-            placeholder="Enter a Yelp user ID"
+            placeholder="Enter a Yelp reviewer ID"
           />
         </div>
         <button className="btn btn-primary" type="submit" disabled={loadingSearch}>
-          {loadingSearch ? 'Searching...' : 'Search user'}
+          {loadingSearch ? 'Searching...' : 'Search reviewer'}
         </button>
       </form>
 
@@ -93,7 +93,7 @@ export default function UserSearchPage({ onSignIn }) {
                 navigate(`/users/${searchPreview.user_id}`);
               }}
             >
-              Sign in as this user
+              Load this profile
             </button>
           </div>
         </div>

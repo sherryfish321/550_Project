@@ -9,6 +9,7 @@ export default function HomePage() {
   const navigate = useNavigate();
   const [city, setCity] = useState('Philadelphia');
   const [state, setState] = useState('PA');
+  const [restaurantName, setRestaurantName] = useState('');
   const [takeout, setTakeout] = useState(true);
   const [featured, setFeatured] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -46,7 +47,24 @@ export default function HomePage() {
 
   const onSubmit = (e) => {
     e.preventDefault();
-    navigate(`/search/area?city=${encodeURIComponent(city)}&state=${encodeURIComponent(state)}&takeout=${takeout}`);
+    const params = new URLSearchParams();
+    if (city.trim()) {
+      params.set('city', city.trim());
+    }
+    if (state.trim()) {
+      params.set('state', state.trim());
+    }
+    params.set('takeout', String(takeout));
+    navigate(`/search/area?${params.toString()}`);
+  };
+
+  const onNameSearch = (e) => {
+    e.preventDefault();
+    const trimmedName = restaurantName.trim();
+    if (!trimmedName) {
+      return;
+    }
+    navigate(`/search?name=${encodeURIComponent(trimmedName)}`);
   };
 
   return (
@@ -74,6 +92,21 @@ export default function HomePage() {
               Takeout only
             </label>
             <button className="btn btn-primary" type="submit">Search area</button>
+          </form>
+
+          <form className="hero-name-search-row" onSubmit={onNameSearch}>
+            <div className="input-shell">
+              <label htmlFor="restaurant-name-search">Restaurant name</label>
+              <input
+                id="restaurant-name-search"
+                value={restaurantName}
+                onChange={(e) => setRestaurantName(e.target.value)}
+                placeholder="Search for a restaurant by name"
+              />
+            </div>
+            <button className="btn btn-secondary" type="submit" disabled={!restaurantName.trim()}>
+              Search by name
+            </button>
           </form>
         </div>
 

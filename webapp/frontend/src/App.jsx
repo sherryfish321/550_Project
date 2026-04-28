@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Routes, Route, Link, useNavigate } from 'react-router-dom';
+import { Routes, Route, Link, Navigate, useNavigate } from 'react-router-dom';
 import HomePage from './pages/HomePage.jsx';
 import SearchResultsPage from './pages/SearchResultsPage.jsx';
 import RestaurantSearchPage from './pages/RestaurantSearchPage.jsx';
@@ -7,6 +7,7 @@ import BusinessDetailPage from './pages/BusinessDetailPage.jsx';
 import UserProfilePage from './pages/UserProfilePage.jsx';
 import UserSearchPage from './pages/UserSearchPage.jsx';
 import InsightsPage from './pages/InsightsPage.jsx';
+import FoodJournalPage from './pages/FoodJournalPage.jsx';
 import { getCityCenters } from './mockData.js';
 import { fetchJson } from './api.js';
 
@@ -166,7 +167,7 @@ export default function App() {
 
     const trimmedId = signInUserId.trim();
     if (!trimmedId) {
-      setSignInError('Enter a user ID to sign in.');
+      setSignInError('Enter a reviewer ID to load a profile.');
       return;
     }
 
@@ -179,7 +180,7 @@ export default function App() {
       setSignInOpen(false);
       navigate(`/users/${user.user_id}`);
     } catch (error) {
-      setSignInError(error.message || 'Unable to sign in with that user ID.');
+      setSignInError(error.message || 'Unable to load that reviewer.');
     } finally {
       setSignInLoading(false);
     }
@@ -189,30 +190,31 @@ export default function App() {
     <div className="app-shell">
       <header className="site-header">
         <div className="site-header__inner">
-          <Link className="brand-lockup" to="/">
-            <span className="brand-mark">
-              <span className="brand-mark__dot" />
-              EatAtPenn
-            </span>
-            <small>Restaurant discovery for Philadelphia and beyond</small>
-          </Link>
+          <div className="brand-column">
+            <Link className="brand-lockup" to="/">
+              <span className="brand-mark">
+                <span className="brand-mark__dot" />
+                EatAtPenn
+              </span>
+              <small>Restaurant discovery for Philadelphia and beyond</small>
+            </Link>
+            {activeUser ? (
+              <Link className="reviewer-inline-pill" to={`/users/${activeUser.user_id}`}>
+                <span className="reviewer-inline-pill__label">Reviewer</span>
+                <span>{activeUser.name}</span>
+              </Link>
+            ) : null}
+          </div>
           <div className={`backend-indicator backend-indicator--${backendStatus.state}`}>
             <span className="backend-indicator__dot" />
             {backendStatus.label}
           </div>
           <div className="header-actions">
-            {activeUser ? (
-              <Link className="active-user-pill" to={`/users/${activeUser.user_id}`}>
-                <span className="active-user-pill__label">Signed in as</span>
-                <span>{activeUser.name}</span>
-              </Link>
-            ) : null}
-
             <nav className="top-nav">
               <Link to="/">Discover</Link>
               <Link to="/search">Search</Link>
               <Link to="/insights">Insights</Link>
-              <Link to="/users">Profiles</Link>
+              <Link to={activeUser ? `/users/${activeUser.user_id}` : '/users'}>Profile</Link>
               <Link
                 className="top-nav__cta"
                 to={`/search/area?city=${encodeURIComponent(exploreLocation.city)}&state=${encodeURIComponent(exploreLocation.state)}&takeout=true`}
@@ -234,8 +236,8 @@ export default function App() {
 
             {signInOpen ? (
               <div className="sign-in-popover">
-                <div className="eyebrow eyebrow--muted">Account</div>
-                <h2 className="sign-in-popover__title">Sign in with a user ID</h2>
+                <div className="eyebrow eyebrow--muted">Reviewer mode</div>
+                <h2 className="sign-in-popover__title">Load a reviewer by user ID</h2>
                 <form className="user-form" onSubmit={handleHeaderSignIn}>
                   <div className="input-shell">
                     <label htmlFor="header-sign-in-user-id">User ID</label>
@@ -243,11 +245,11 @@ export default function App() {
                       id="header-sign-in-user-id"
                       value={signInUserId}
                       onChange={(event) => setSignInUserId(event.target.value)}
-                      placeholder="Enter a Yelp user ID"
+                      placeholder="Enter a Yelp reviewer ID"
                     />
                   </div>
                   <button className="btn btn-primary" type="submit" disabled={signInLoading}>
-                    {signInLoading ? 'Signing in...' : 'Sign in'}
+                    {signInLoading ? 'Loading...' : 'Load reviewer'}
                   </button>
                 </form>
                 {signInError ? <div className="error-banner">{signInError}</div> : null}
@@ -264,8 +266,16 @@ export default function App() {
           <Route path="/search/area" element={<SearchResultsPage />} />
           <Route path="/insights" element={<InsightsPage />} />
           <Route path="/businesses/:businessId" element={<BusinessDetailPage />} />
-          <Route path="/users" element={<UserSearchPage onSignIn={applySignedInUser} />} />
+          <Route
+            path="/users"
+            element={
+              activeUser
+                ? <Navigate to={`/users/${activeUser.user_id}`} replace />
+                : <UserSearchPage onSignIn={applySignedInUser} />
+            }
+          />
           <Route path="/users/:userId" element={<UserProfilePage />} />
+          <Route path="/users/:userId/journal" element={<FoodJournalPage />} />
         </Routes>
       </main>
     </div>
