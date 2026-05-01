@@ -242,6 +242,50 @@ input {
   gap: 16px;
 }
 
+.recommendation-quick-list {
+  display: grid;
+  gap: 10px;
+}
+
+.recommendation-quick-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+  color: inherit;
+  text-decoration: none;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.recommendation-quick-item:hover {
+  transform: translateY(-1px);
+  border-color: rgba(153, 0, 0, 0.18);
+  box-shadow: 0 12px 26px rgba(7, 25, 61, 0.08);
+}
+
+.recommendation-quick-item strong {
+  display: block;
+  color: var(--ink);
+  line-height: 1.2;
+}
+
+.recommendation-quick-item .muted-text {
+  margin-top: 3px;
+}
+
+.recommendation-quick-item__meta {
+  display: grid;
+  gap: 4px;
+  text-align: right;
+  color: var(--ink-soft);
+  font-size: 0.86rem;
+  white-space: nowrap;
+}
+
 .journal-page {
   display: grid;
   gap: 24px;
@@ -358,6 +402,10 @@ input {
   background: linear-gradient(180deg, rgba(246, 241, 228, 0.96) 0%, rgba(255, 255, 255, 0.92) 100%);
 }
 
+.journal-day--reviewed {
+  border-color: rgba(212, 177, 106, 0.42);
+}
+
 .journal-day__number {
   position: absolute;
   top: 10px;
@@ -373,6 +421,31 @@ input {
   height: calc(100% - 34px);
   object-fit: contain;
   filter: drop-shadow(0 8px 12px rgba(0, 0, 0, 0.12));
+}
+
+.journal-day__review-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  min-width: 34px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  background: rgba(153, 0, 0, 0.9);
+  color: white;
+  font-size: 0.78rem;
+  font-weight: 800;
+  box-shadow: 0 8px 18px rgba(153, 0, 0, 0.18);
+}
+
+.journal-loading-note {
+  margin: 0 0 14px;
+  color: var(--ink-soft);
+  font-size: 0.92rem;
+  font-weight: 700;
 }
 
 .journal-hidden-input {
@@ -433,6 +506,37 @@ input {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.journal-review-list {
+  margin-top: 22px;
+  display: grid;
+  gap: 12px;
+}
+
+.journal-review-list__title {
+  margin: 8px 0 0;
+  color: var(--ink);
+}
+
+.journal-review-card {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.78);
+  padding: 14px;
+  color: inherit;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.journal-review-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(153, 0, 0, 0.18);
+  box-shadow: 0 12px 26px rgba(7, 25, 61, 0.08);
 }
 
 .search-layout--swipe {
@@ -1259,12 +1363,20 @@ input {
   align-items: start;
 }
 
+.profile-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
 .panel {
   padding: 26px;
 }
 
 .panel + .panel {
   margin-top: 20px;
+}
+
+.profile-card + .panel {
+  margin-top: 14px;
 }
 
 .panel-header {
@@ -1605,14 +1717,68 @@ input {
   padding: 28px;
 }
 
+.profile-card--summary {
+  padding: 22px;
+}
+
+.profile-card--summary .profile-title {
+  font-size: clamp(2rem, 3vw, 3rem);
+}
+
+.profile-card--summary .section-copy {
+  margin-bottom: 14px;
+}
+
+.metric-card--link {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.metric-card--link:hover {
+  transform: translateY(-1px);
+  border-color: rgba(153, 0, 0, 0.18);
+  box-shadow: 0 12px 26px rgba(7, 25, 61, 0.08);
+}
+
+.profile-map-card .restaurant-map__canvas,
+.profile-map-card .leaflet-container {
+  min-height: 280px;
+}
+
+.profile-map-card .map-card {
+  min-height: 0;
+}
+
+.profile-map-card .map-card__content {
+  padding: 14px 18px 18px;
+}
+
+.profile-map-card .empty-state {
+  margin-bottom: 0;
+}
+
 .activity-item {
   padding: 18px 0;
   border-bottom: 1px solid rgba(1, 31, 91, 0.08);
 }
 
+.activity-item--card {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.72);
+}
+
 .activity-item:last-child {
   border-bottom: none;
   padding-bottom: 0;
+}
+
+.activity-item--card:last-child {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 18px;
 }
 
 .activity-item:first-child {

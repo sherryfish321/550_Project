@@ -3,7 +3,6 @@ import { useParams, Link } from 'react-router-dom';
 import { fetchJson } from '../api.js';
 import Loading from '../components/Loading.jsx';
 import RestaurantMap from '../components/RestaurantMap.jsx';
-import RestaurantCard from '../components/RestaurantCard.jsx';
 
 function buildSummary(user, topCity, tasteProfile) {
   const pieces = [];
@@ -113,7 +112,7 @@ export default function UserProfilePage() {
   return (
     <div className="profile-grid">
       <div>
-        <section className="profile-card">
+        <section className="profile-card profile-card--summary">
           <div className="eyebrow">Reviewer profile</div>
           <h1 className="profile-title" style={{ marginTop: '12px' }}>{resolvedUser.name}</h1>
           <p className="section-copy">{profileSummary}</p>
@@ -124,10 +123,10 @@ export default function UserProfilePage() {
               <div className="metric-label">Top city</div>
               <div className="metric-value">{topCity?.city || 'Unknown'}</div>
             </div>
-            <div className="metric-card">
+            <Link className="metric-card metric-card--link" to={`/users/${userId}/reviews`}>
               <div className="metric-label">Reviews there</div>
               <div className="metric-value">{topCity?.city_count || 0}</div>
-            </div>
+            </Link>
             <div className="metric-card">
               <div className="metric-label">Review count</div>
               <div className="metric-value">{resolvedUser.review_count ?? 0}</div>
@@ -158,32 +157,43 @@ export default function UserProfilePage() {
         <section className="panel">
           <div className="panel-header">
             <div>
-              <div className="eyebrow eyebrow--muted">Recent activity</div>
-              <h2 className="section-title">Latest reviewed restaurants</h2>
+              <div className="eyebrow">Recommended next</div>
+              <h2 className="section-title">Quick picks</h2>
             </div>
           </div>
-          <div className="profile-stack">
-            {activity.length === 0 ? <div className="empty-state">No recent activity found for this user.</div> : null}
-            {activity.map((row, idx) => (
-              <div className="activity-item" key={idx}>
-                <Link className="activity-link" to={`/businesses/${row.business_id}`}>{row.business_name}</Link>
-                <p className="muted-text">{row.city}, {row.state}</p>
-                <div className="chip-row">
-                  <span className="chip">★ {row.stars}</span>
-                  <span className="chip">{row.review_date}</span>
-                </div>
-              </div>
-            ))}
-          </div>
+          {recommendations.length === 0 ? (
+            <div className="empty-state">No tailored recommendations are available for this reviewer yet.</div>
+          ) : (
+            <div className="recommendation-quick-list">
+              {recommendations.map((restaurant) => (
+                <Link
+                  className="recommendation-quick-item"
+                  key={`recommended-${restaurant.business_id}`}
+                  to={`/businesses/${restaurant.business_id}`}
+                >
+                  <div>
+                    <strong>{restaurant.name}</strong>
+                    <p className="muted-text">{restaurant.city}, {restaurant.state}</p>
+                  </div>
+                  <div className="recommendation-quick-item__meta">
+                    <span>★ {restaurant.stars}</span>
+                    <span>{restaurant.review_count} reviews</span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
         </section>
       </div>
 
       <div className="location-callout">
-        <RestaurantMap
-          restaurants={activity}
-          title={topCity?.city ? `Recent activity around ${topCity.city}` : 'Recent activity map'}
-          subtitle="Map points come from businesses this reviewer has visited recently."
-        />
+        <div className="profile-map-card">
+          <RestaurantMap
+            restaurants={activity}
+            title={topCity?.city ? `Recent activity around ${topCity.city}` : 'Recent activity map'}
+            subtitle="Map points come from businesses this reviewer has visited recently."
+          />
+        </div>
 
         <section className="panel">
           <div className="panel-header">
@@ -220,26 +230,6 @@ export default function UserProfilePage() {
           </div>
         </section>
 
-        <section className="panel">
-          <div className="panel-header">
-            <div>
-              <div className="eyebrow">Recommended next</div>
-              <h2 className="section-title">Restaurants this reviewer may like</h2>
-              <p className="section-copy">
-                Suggested from the reviewer&apos;s most active city, excluding places they have already reviewed.
-              </p>
-            </div>
-          </div>
-          {recommendations.length === 0 ? (
-            <div className="empty-state">No tailored recommendations are available for this reviewer yet.</div>
-          ) : (
-            <div className="featured-row">
-              {recommendations.map((restaurant) => (
-                <RestaurantCard key={`recommended-${restaurant.business_id}`} restaurant={restaurant} compact />
-              ))}
-            </div>
-          )}
-        </section>
       </div>
     </div>
   );

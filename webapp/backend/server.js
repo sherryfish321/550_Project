@@ -557,7 +557,9 @@ app.get('/api/users/:userId', async (req, res) => {
 
 app.get('/api/users/:userId/activity', async (req, res) => {
   const { userId } = req.params;
-  const limit = parseInteger(req.query.limit, 20);
+  const limit = parseInteger(req.query.limit, 20, { min: 1, max: 500 });
+  const startDate = req.query.startDate?.trim();
+  const endDate = req.query.endDate?.trim();
 
   const queryText = `
     SELECT
@@ -575,11 +577,13 @@ app.get('/api/users/:userId/activity', async (req, res) => {
     JOIN business AS b
       ON r.business_id = b.business_id
     WHERE u.user_id = $1
+      AND ($3::date IS NULL OR r.review_date >= $3::date)
+      AND ($4::date IS NULL OR r.review_date < $4::date)
     ORDER BY r.review_date DESC, r.review_id ASC
     LIMIT $2
   `;
 
-  return runQuery(res, queryText, [userId, limit]);
+  return runQuery(res, queryText, [userId, limit, startDate || null, endDate || null]);
 });
 
 app.get('/api/users/:userId/taste-profile', async (req, res) => {

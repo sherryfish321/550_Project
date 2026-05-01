@@ -9,6 +9,7 @@ import demoStampMay04 from '../assets/journal-demo/may-04.png';
 
 const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const DEMO_MONTH_KEY = '2026-05';
+const DEMO_REVIEWER_ID = 'pb4r35GQnVCsfM8My6IHJw';
 const DEMO_START_MONTH = new Date(2026, 4, 1);
 const DEMO_JOURNAL_ENTRIES = {
   1: {
@@ -32,11 +33,89 @@ const DEMO_JOURNAL_ENTRIES = {
     addedAt: '2026-05-04T12:00:00.000Z'
   }
 };
+const DEMO_JOURNAL_REVIEWS = [
+  {
+    business_id: 'kDzp5FXnuG3Pwk6orhfl8A',
+    business_name: 'Circles + Squares',
+    city: 'Philadelphia',
+    state: 'PA',
+    stars: 5,
+    review_date: '2026-05-01T12:00:00.000Z',
+    isDemo: true
+  },
+  {
+    business_id: 'Ktg3ahIxk0JIkJwXAqu2ew',
+    business_name: 'Hikari Sushi',
+    city: 'Philadelphia',
+    state: 'PA',
+    stars: 5,
+    review_date: '2026-05-02T12:00:00.000Z',
+    isDemo: true
+  },
+  {
+    business_id: 'qjGS_7iaQDpbVhS6W8qkHQ',
+    business_name: 'The Sweet Life Bakeshop',
+    city: 'Philadelphia',
+    state: 'PA',
+    stars: 5,
+    review_date: '2026-05-03T12:00:00.000Z',
+    isDemo: true
+  },
+  {
+    business_id: '-fs09akgCKv5rTTy7iUHUg',
+    business_name: 'ICI Macarons & Cafe',
+    city: 'Philadelphia',
+    state: 'PA',
+    stars: 5,
+    review_date: '2026-05-04T12:00:00.000Z',
+    isDemo: true
+  }
+];
+
+function initialMonthForUser(userId) {
+  return userId === DEMO_REVIEWER_ID ? DEMO_START_MONTH : new Date();
+}
 
 function monthKeyFromDate(date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
   return `${year}-${month}`;
+}
+
+function dateKeyFromDate(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function monthRangeFromDate(date) {
+  const start = new Date(date.getFullYear(), date.getMonth(), 1);
+  const end = new Date(date.getFullYear(), date.getMonth() + 1, 1);
+  return {
+    startDate: dateKeyFromDate(start),
+    endDate: dateKeyFromDate(end)
+  };
+}
+
+function dayFromReviewDate(reviewDate) {
+  const dayText = String(reviewDate || '').slice(8, 10);
+  const day = Number.parseInt(dayText, 10);
+  return Number.isNaN(day) ? null : day;
+}
+
+function groupReviewsByDay(reviews) {
+  return reviews.reduce((grouped, review) => {
+    const day = dayFromReviewDate(review.review_date);
+    if (!day) {
+      return grouped;
+    }
+
+    return {
+      ...grouped,
+      [day]: [...(grouped[day] || []), review]
+    };
+  }, {});
 }
 
 function buildCalendarDays(activeDate) {
@@ -71,13 +150,20 @@ function defaultEntriesForMonth(monthKey) {
   return monthKey === DEMO_MONTH_KEY ? DEMO_JOURNAL_ENTRIES : {};
 }
 
+function demoReviewsForMonth(userId, monthKey) {
+  return userId === DEMO_REVIEWER_ID && monthKey === DEMO_MONTH_KEY ? DEMO_JOURNAL_REVIEWS : [];
+}
+
 export default function FoodJournalPage() {
   const { userId } = useParams();
   const [resolvedUser, setResolvedUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
   const [error, setError] = useState('');
-  const [activeMonth, setActiveMonth] = useState(() => DEMO_START_MONTH);
+  const [reviewError, setReviewError] = useState('');
+  const [activeMonth, setActiveMonth] = useState(() => initialMonthForUser(userId));
   const [entries, setEntries] = useState({});
+  const [reviewsByDay, setReviewsByDay] = useState({});
   const [selectedDay, setSelectedDay] = useState(1);
   const fileInputRef = useRef(null);
 
@@ -92,9 +178,25 @@ export default function FoodJournalPage() {
     async function loadUser() {
       setLoading(true);
       try {
-        const user = await fetchJson(`/users/${userId}`);
+        const [user, latestActivity] = await Promise.all([
+          fetchJson(`/users/${userId}`),
+          userId === DEMO_REVIEWER_ID
+            ? Promise.resolve([])
+            : fetchJson(`/users/${userId}/activity?limit=1`)
+        ]);
         if (isMounted) {
           setResolvedUser(user);
+          if (userId === DEMO_REVIEWER_ID) {
+            setActiveMonth(DEMO_START_MONTH);
+            setSelectedDay(1);
+          } else if (latestActivity[0]?.review_date) {
+            const latestReviewDate = new Date(latestActivity[0].review_date);
+            setActiveMonth(new Date(latestReviewDate.getFullYear(), latestReviewDate.getMonth(), 1));
+            setSelectedDay(latestReviewDate.getDate());
+          } else {
+            setActiveMonth(new Date());
+            setSelectedDay(new Date().getDate());
+          }
           setError('');
         }
       } catch (err) {
@@ -117,6 +219,47 @@ export default function FoodJournalPage() {
   }, [userId]);
 
   useEffect(() => {
+    let isMounted = true;
+    const { startDate, endDate } = monthRangeFromDate(activeMonth);
+
+    async function loadMonthlyReviews() {
+      setReviewsLoading(true);
+      setReviewError('');
+
+      try {
+        const params = new URLSearchParams({
+          startDate,
+          endDate,
+          limit: '500'
+        });
+        const reviews = await fetchJson(`/users/${userId}/activity?${params.toString()}`);
+        if (isMounted) {
+          setReviewsByDay(groupReviewsByDay([
+            ...demoReviewsForMonth(userId, monthKeyFromDate(activeMonth)),
+            ...reviews
+          ]));
+        }
+      } catch (err) {
+        console.error(err);
+        if (isMounted) {
+          setReviewsByDay(groupReviewsByDay(demoReviewsForMonth(userId, monthKeyFromDate(activeMonth))));
+          setReviewError(err.message || 'Unable to load reviews for this month.');
+        }
+      } finally {
+        if (isMounted) {
+          setReviewsLoading(false);
+        }
+      }
+    }
+
+    loadMonthlyReviews();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [activeMonth, userId]);
+
+  useEffect(() => {
     try {
       const monthKey = monthKeyFromDate(activeMonth);
       const defaultEntries = defaultEntriesForMonth(monthKey);
@@ -131,7 +274,10 @@ export default function FoodJournalPage() {
 
   const calendarDays = useMemo(() => buildCalendarDays(activeMonth), [activeMonth]);
   const selectedEntry = entries[selectedDay] ?? null;
+  const selectedReviews = reviewsByDay[selectedDay] || [];
   const stampCount = Object.keys(entries).length;
+  const reviewDayCount = Object.keys(reviewsByDay).length;
+  const monthlyReviewCount = Object.values(reviewsByDay).reduce((total, reviews) => total + reviews.length, 0);
 
   function persistEntries(nextEntries) {
     setEntries(nextEntries);
@@ -185,7 +331,7 @@ export default function FoodJournalPage() {
           <div className="eyebrow">Food stamp journal</div>
           <h1 className="hero-title hero-title--compact">{resolvedUser.name}&apos;s monthly food collection</h1>
           <p className="section-copy">
-            Treat each meal like a collectible sticker. Upload a food photo for each day and fill the month like a stamp book.
+            Treat each meal like a collectible sticker. Review dates automatically land on the calendar, and you can add a food photo stamp for any day.
           </p>
 
           <div className="journal-hero__actions">
@@ -198,7 +344,7 @@ export default function FoodJournalPage() {
           </div>
 
           <div className="journal-note">
-            Transparent PNGs will look the most like stickers. We can add automatic background removal as the next step.
+            Review history is pulled from this reviewer&apos;s activity dates. Uploaded stamps stay saved locally for this browser.
           </div>
         </div>
 
@@ -212,8 +358,12 @@ export default function FoodJournalPage() {
             <div className="metric-value">{stampCount}</div>
           </div>
           <div className="metric-card">
-            <div className="metric-label">Selected day</div>
-            <div className="metric-value">{selectedDay}</div>
+            <div className="metric-label">Reviews this month</div>
+            <div className="metric-value">{monthlyReviewCount}</div>
+          </div>
+          <div className="metric-card">
+            <div className="metric-label">Review days</div>
+            <div className="metric-value">{reviewDayCount}</div>
           </div>
         </div>
       </section>
@@ -239,6 +389,9 @@ export default function FoodJournalPage() {
             ))}
           </div>
 
+          {reviewError ? <div className="error-banner">{reviewError}</div> : null}
+          {reviewsLoading ? <div className="journal-loading-note">Loading review dates...</div> : null}
+
           <div className="journal-grid">
             {calendarDays.map((cell) => {
               if (cell.blank) {
@@ -246,18 +399,24 @@ export default function FoodJournalPage() {
               }
 
               const entry = entries[cell.day];
+              const dayReviews = reviewsByDay[cell.day] || [];
               const isSelected = selectedDay === cell.day;
 
               return (
                 <button
                   key={cell.key}
                   type="button"
-                  className={`journal-day ${isSelected ? 'journal-day--selected' : ''} ${entry ? 'journal-day--filled' : ''}`}
+                  className={`journal-day ${isSelected ? 'journal-day--selected' : ''} ${entry ? 'journal-day--filled' : ''} ${dayReviews.length ? 'journal-day--reviewed' : ''}`}
                   onClick={() => setSelectedDay(cell.day)}
                 >
                   <span className="journal-day__number">{cell.day}</span>
                   {entry ? (
                     <img className="journal-day__stamp" src={entry.image} alt={`Food stamp for day ${cell.day}`} />
+                  ) : null}
+                  {dayReviews.length ? (
+                    <span className="journal-day__review-badge" title={`${dayReviews.length} review${dayReviews.length === 1 ? '' : 's'}`}>
+                      ★ {dayReviews.length}
+                    </span>
                   ) : null}
                 </button>
               );
@@ -271,7 +430,7 @@ export default function FoodJournalPage() {
               <div className="eyebrow eyebrow--muted">Day detail</div>
               <h2 className="section-title">Day {selectedDay}</h2>
               <p className="section-copy">
-                Upload one food image for this day to build the month like a collectible sticker calendar.
+                Upload one food image for this day, or use the review activity below as the date anchor for the journal.
               </p>
             </div>
           </div>
@@ -292,6 +451,9 @@ export default function FoodJournalPage() {
               <div className="journal-preview__meta">
                 <div className="metric-label">Current stamp</div>
                 <strong>{selectedEntry.fileName}</strong>
+                {selectedReviews.length ? (
+                  <p className="muted-text">Linked to {selectedReviews.length} review{selectedReviews.length === 1 ? '' : 's'} on this date.</p>
+                ) : null}
               </div>
               <div className="journal-preview__actions">
                 <button className="btn btn-primary" type="button" onClick={handleUploadClick}>
@@ -304,16 +466,47 @@ export default function FoodJournalPage() {
             </div>
           ) : (
             <div className="journal-empty">
-              <div className="journal-empty__icon">✦</div>
-              <h3>No stamp yet</h3>
+              <div className="journal-empty__icon">{selectedReviews.length ? '★' : '✦'}</div>
+              <h3>{selectedReviews.length ? 'Review date found' : 'No stamp yet'}</h3>
               <p className="section-copy">
-                Add a food photo for this day and it will drop into the calendar like a sticker.
+                {selectedReviews.length
+                  ? 'This day already has review activity. Add a food photo if you want to turn it into a stamp.'
+                  : 'Add a food photo for this day and it will drop into the calendar like a sticker.'}
               </p>
               <button className="btn btn-primary" type="button" onClick={handleUploadClick}>
                 Upload photo
               </button>
             </div>
           )}
+
+          <div className="journal-review-list">
+            <div>
+              <div className="eyebrow eyebrow--muted">Linked reviews</div>
+              <h3 className="journal-review-list__title">
+                {selectedReviews.length ? `${selectedReviews.length} review${selectedReviews.length === 1 ? '' : 's'} on this day` : 'No reviews on this day'}
+              </h3>
+            </div>
+            {selectedReviews.length ? (
+              selectedReviews.map((review, index) => (
+                <Link
+                  className="journal-review-card"
+                  key={`${review.business_id}-${review.review_date}-${index}`}
+                  to={`/businesses/${review.business_id}`}
+                >
+                  <div>
+                    <strong>{review.business_name}</strong>
+                    <p className="muted-text">{review.city}, {review.state}</p>
+                  </div>
+                  <div className="chip-row">
+                    {review.isDemo ? <span className="chip">Demo</span> : null}
+                    <span className="chip">★ {review.stars}</span>
+                  </div>
+                </Link>
+              ))
+            ) : (
+              <p className="section-copy">Reviews from this reviewer will appear here when their review_date falls on the selected day.</p>
+            )}
+          </div>
         </section>
       </div>
     </div>

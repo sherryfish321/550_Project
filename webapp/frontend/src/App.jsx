@@ -6,6 +6,7 @@ import RestaurantSearchPage from './pages/RestaurantSearchPage.jsx';
 import BusinessDetailPage from './pages/BusinessDetailPage.jsx';
 import UserProfilePage from './pages/UserProfilePage.jsx';
 import UserSearchPage from './pages/UserSearchPage.jsx';
+import UserReviewsPage from './pages/UserReviewsPage.jsx';
 import InsightsPage from './pages/InsightsPage.jsx';
 import FoodJournalPage from './pages/FoodJournalPage.jsx';
 import { getCityCenters } from './mockData.js';
@@ -275,6 +276,7 @@ export default function App() {
             }
           />
           <Route path="/users/:userId" element={<UserProfilePage />} />
+          <Route path="/users/:userId/reviews" element={<UserReviewsPage />} />
           <Route path="/users/:userId/journal" element={<FoodJournalPage />} />
         </Routes>
       </main>
