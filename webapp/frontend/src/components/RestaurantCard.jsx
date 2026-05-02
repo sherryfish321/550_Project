@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import GoogleRestaurantActions from './GoogleRestaurantActions.jsx';
 
 export default function RestaurantCard({ restaurant, compact = false, showReviewsPreview = false }) {
   return (
@@ -32,6 +33,8 @@ export default function RestaurantCard({ restaurant, compact = false, showReview
         </span>
         {restaurant.vibe ? <span className="chip">{restaurant.vibe}</span> : null}
       </div>
+
+      <GoogleRestaurantActions restaurant={restaurant} compact />
 
       {showReviewsPreview && restaurant.reviews_preview?.length ? (
         <div className="review-preview-stack">

@@ -1,10 +1,14 @@
 import express from 'express';
 import cors from 'cors';
+import { OAuth2Client } from 'google-auth-library';
 import { pool, getDbDiagnostics } from './db.js';
 import { getOptionalEnv } from './env.js';
+import { fileURLToPath } from 'url';
 
 const app = express();
 const queryReports = [];
+const googleAuthClient = new OAuth2Client();
+const __filename = fileURLToPath(import.meta.url);
 
 app.use(cors({
   exposedHeaders: [
@@ -15,6 +19,7 @@ app.use(cors({
   ]
 }));
 app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
 app.use((_req, res, next) => {
   res.set('Cache-Control', 'no-store');
   next();
@@ -64,6 +69,43 @@ function handleServerError(res, err) {
 
 function requestWantsOptimizations(req) {
   return parseBoolean(req.get('x-query-optimizations-enabled')) !== false;
+}
+
+function buildGoogleMapsSearchUrl({ name, address, city, state }) {
+  const query = [name, address, city, state].filter(Boolean).join(', ');
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+}
+
+function buildGoogleWriteReviewUrl(placeId) {
+  return `https://search.google.com/local/writereview?placeid=${encodeURIComponent(placeId)}`;
+}
+
+function buildFrontendRedirectUrl(queryParams = {}) {
+  const frontendBaseUrl = getOptionalEnv('FRONTEND_BASE_URL', 'http://localhost:5173');
+  const url = new URL(frontendBaseUrl);
+
+  Object.entries(queryParams).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      url.searchParams.set(key, value);
+    }
+  });
+
+  return url.toString();
+}
+
+function getCookieValue(req, name) {
+  const cookieHeader = req.get('cookie');
+  if (!cookieHeader) {
+    return null;
+  }
+
+  const parts = cookieHeader.split(';').map((part) => part.trim());
+  const cookie = parts.find((part) => part.startsWith(`${name}=`));
+  if (!cookie) {
+    return null;
+  }
+
+  return cookie.slice(name.length + 1);
 }
 
 function recordQueryReport(report) {
@@ -167,6 +209,90 @@ async function buildOptimizationReport(queryText, params) {
   return summarizePlan(explainPayload.Plan);
 }
 
+async function resolveGooglePlaceLinks(restaurant) {
+  const fallbackMapsUrl = buildGoogleMapsSearchUrl(restaurant);
+  const googlePlacesApiKey = getOptionalEnv('GOOGLE_PLACES_API_KEY');
+
+  if (!googlePlacesApiKey) {
+    return {
+      googleMapsUrl: fallbackMapsUrl,
+      googleReviewUrl: null,
+      placeResolved: false
+    };
+  }
+
+  const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': googlePlacesApiKey,
+      'X-Goog-FieldMask': 'places.id,places.googleMapsUri,places.displayName,places.formattedAddress'
+    },
+    body: JSON.stringify({
+      textQuery: [restaurant.name, restaurant.address, restaurant.city, restaurant.state].filter(Boolean).join(', ')
+    })
+  });
+
+  if (!response.ok) {
+    return {
+      googleMapsUrl: fallbackMapsUrl,
+      googleReviewUrl: null,
+      placeResolved: false
+    };
+  }
+
+  const payload = await response.json();
+  const place = payload.places?.[0];
+  if (!place?.id) {
+    return {
+      googleMapsUrl: fallbackMapsUrl,
+      googleReviewUrl: null,
+      placeResolved: false
+    };
+  }
+
+  return {
+    googleMapsUrl: place.googleMapsUri || fallbackMapsUrl,
+    googleReviewUrl: buildGoogleWriteReviewUrl(place.id),
+    placeResolved: true
+  };
+}
+
+async function verifyGoogleCredentialOrThrow(credential) {
+  const googleClientId = getOptionalEnv('GOOGLE_CLIENT_ID');
+
+  if (!googleClientId) {
+    const error = new Error('Google sign-in is not configured on the server.');
+    error.statusCode = 503;
+    throw error;
+  }
+  if (!credential) {
+    const error = new Error('Google credential is required.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const ticket = await googleAuthClient.verifyIdToken({
+    idToken: credential,
+    audience: googleClientId
+  });
+  const payload = ticket.getPayload();
+
+  if (!payload?.sub) {
+    const error = new Error('Unable to verify the Google account.');
+    error.statusCode = 401;
+    throw error;
+  }
+
+  return {
+    google_id: payload.sub,
+    email: payload.email ?? null,
+    email_verified: Boolean(payload.email_verified),
+    name: payload.name ?? 'Google user',
+    picture: payload.picture ?? null
+  };
+}
+
 async function executeWithoutIndexOptimizations(queryText, params) {
   const client = await pool.connect();
 
@@ -259,6 +385,41 @@ app.get('/api/query-reports', (_req, res) => {
   res.json(queryReports);
 });
 
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    const profile = await verifyGoogleCredentialOrThrow(req.body?.credential);
+    return res.json(profile);
+  } catch (error) {
+    console.error(error);
+    return res.status(error.statusCode || 401).json({ error: error.message || 'Invalid Google sign-in token.' });
+  }
+});
+
+app.post('/api/auth/google/redirect', async (req, res) => {
+  try {
+    const csrfCookie = getCookieValue(req, 'g_csrf_token');
+    const csrfBody = req.body?.g_csrf_token;
+
+    if ((csrfCookie || csrfBody) && csrfCookie !== csrfBody) {
+      return res.redirect(buildFrontendRedirectUrl({
+        google_auth_error: 'Google CSRF validation failed.'
+      }));
+    }
+
+    const profile = await verifyGoogleCredentialOrThrow(req.body?.credential);
+    const encodedProfile = Buffer.from(JSON.stringify(profile)).toString('base64');
+
+    return res.redirect(buildFrontendRedirectUrl({
+      google_auth: encodedProfile
+    }));
+  } catch (error) {
+    console.error(error);
+    return res.redirect(buildFrontendRedirectUrl({
+      google_auth_error: error.message || 'Google sign-in failed.'
+    }));
+  }
+});
+
 app.get('/api/businesses/search', async (req, res) => {
   const city = req.query.city?.trim();
   const state = req.query.state?.trim()?.toUpperCase();
@@ -273,8 +434,11 @@ app.get('/api/businesses/search', async (req, res) => {
     SELECT
       b.business_id,
       b.name,
+      b.address,
       b.city,
       b.state,
+      b.latitude AS lat,
+      b.longitude AS lng,
       b.stars,
       b.review_count,
       b.is_open,
@@ -473,8 +637,11 @@ app.get('/api/businesses/filter', async (req, res) => {
     SELECT
       b.business_id,
       b.name,
+      b.address,
       b.city,
       b.state,
+      b.latitude AS lat,
+      b.longitude AS lng,
       b.stars,
       b.review_count,
       b.is_open,
@@ -507,8 +674,12 @@ app.get('/api/businesses/:businessId', async (req, res) => {
       b.address,
       b.city,
       b.state,
+      b.latitude AS lat,
+      b.longitude AS lng,
       b.stars AS business_stars,
       b.review_count,
+      b.is_open,
+      b.restaurants_takeout,
       COUNT(r.review_id)::int AS review_rows_loaded,
       COALESCE(ROUND(AVG(r.stars)::numeric, 2), 0)::float AS avg_review_stars,
       COALESCE(ROUND(AVG(r.useful)::numeric, 2), 0)::float AS avg_review_useful
@@ -522,8 +693,12 @@ app.get('/api/businesses/:businessId', async (req, res) => {
       b.address,
       b.city,
       b.state,
+      b.latitude,
+      b.longitude,
       b.stars,
-      b.review_count
+      b.review_count,
+      b.is_open,
+      b.restaurants_takeout
   `;
 
   return runQuery(req, res, queryText, [businessId], {
@@ -582,8 +757,11 @@ app.get('/api/businesses/:businessId/recommendations', async (req, res) => {
     SELECT
       b.business_id,
       b.name,
+      b.address,
       b.city,
       b.state,
+      b.latitude AS lat,
+      b.longitude AS lng,
       b.stars,
       b.review_count,
       b.is_open,
@@ -620,8 +798,11 @@ app.get('/api/analytics/featured-restaurants', async (req, res) => {
     SELECT
       b.business_id,
       b.name,
+      b.address,
       b.city,
       b.state,
+      b.latitude AS lat,
+      b.longitude AS lng,
       b.stars,
       b.review_count,
       b.is_open,
@@ -637,6 +818,35 @@ app.get('/api/analytics/featured-restaurants', async (req, res) => {
   `;
 
   return runQuery(req, res, queryText, [state ?? null, limit]);
+});
+
+app.get('/api/businesses/:businessId/google-links', async (req, res) => {
+  const { businessId } = req.params;
+
+  const queryText = `
+    SELECT
+      b.business_id,
+      b.name,
+      b.address,
+      b.city,
+      b.state
+    FROM business AS b
+    WHERE b.business_id = $1
+  `;
+
+  try {
+    const result = await pool.query(queryText, [businessId]);
+    const restaurant = result.rows[0];
+
+    if (!restaurant) {
+      return res.status(404).json({ error: 'Business not found' });
+    }
+
+    const links = await resolveGooglePlaceLinks(restaurant);
+    return res.json(links);
+  } catch (error) {
+    return handleServerError(res, error);
+  }
 });
 
 app.get('/api/users/:userId/top-city', async (req, res) => {
@@ -973,14 +1183,18 @@ app.get('/api/test-db', async (_req, res) => {
 
 const PORT = Number(getOptionalEnv('PORT', '8080'));
 
-app.listen(PORT, async () => {
-  console.log(`Server running on port ${PORT}`);
+export { app, buildGoogleMapsSearchUrl, buildGoogleWriteReviewUrl, getCookieValue, requestWantsOptimizations, resolveGooglePlaceLinks, summarizePlan };
 
-  const diagnostics = await getDbDiagnostics();
-  if (diagnostics.ok) {
-    console.log('Database connection established:', diagnostics.connection);
-  } else {
-    console.error('Database connection failed:', diagnostics.error);
-    console.error('Database config summary:', diagnostics.config);
-  }
-});
+if (process.argv[1] === __filename) {
+  app.listen(PORT, async () => {
+    console.log(`Server running on port ${PORT}`);
+
+    const diagnostics = await getDbDiagnostics();
+    if (diagnostics.ok) {
+      console.log('Database connection established:', diagnostics.connection);
+    } else {
+      console.error('Database connection failed:', diagnostics.error);
+      console.error('Database config summary:', diagnostics.config);
+    }
+  });
+}

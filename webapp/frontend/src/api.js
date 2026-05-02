@@ -1,4 +1,4 @@
-const API_BASE = 'http://localhost:8080/api';
+export const API_BASE = 'http://localhost:8080/api';
 const REQUEST_TIMEOUT_MS = 20000;
 const queryTimingListeners = new Set();
 const optimizationReportListeners = new Set();
@@ -115,6 +115,61 @@ export async function refreshOptimizationReports() {
   }
 
   return optimizationReports;
+}
+
+export async function postJson(path, body, options = {}) {
+  const { trackTiming = true } = options;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const trackedQueryId = trackTiming ? startTrackedQuery(path) : null;
+
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      method: 'POST',
+      signal: controller.signal,
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-query-optimizations-enabled': String(optimizationsEnabled)
+      },
+      body: JSON.stringify(body)
+    });
+  } catch (err) {
+    if (trackedQueryId !== null) {
+      finishTrackedQuery(trackedQueryId, 'error');
+    }
+    if (err.name === 'AbortError') {
+      throw new Error('Request timed out. Please make sure the backend is running and the database is reachable.');
+    }
+    throw new Error('Unable to reach the backend. Please make sure the server is running.');
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
+  if (!res.ok) {
+    let message = `Request failed: ${res.status}`;
+
+    try {
+      const errorPayload = await res.json();
+      if (errorPayload?.error) {
+        message = errorPayload.error;
+      }
+    } catch (_error) {
+      // Ignore JSON parsing errors and keep the status-based fallback message.
+    }
+
+    if (trackedQueryId !== null) {
+      finishTrackedQuery(trackedQueryId, 'error');
+    }
+    throw new Error(message);
+  }
+
+  const payload = await res.json();
+  if (trackedQueryId !== null) {
+    finishTrackedQuery(trackedQueryId, 'success');
+  }
+  return payload;
 }
 
 export function getOptimizationsEnabled() {

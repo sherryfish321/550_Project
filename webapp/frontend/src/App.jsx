@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Routes, Route, Link, Navigate, useNavigate } from 'react-router-dom';
+import { Routes, Route, Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import HomePage from './pages/HomePage.jsx';
 import SearchResultsPage from './pages/SearchResultsPage.jsx';
 import RestaurantSearchPage from './pages/RestaurantSearchPage.jsx';
@@ -11,6 +11,7 @@ import InsightsPage from './pages/InsightsPage.jsx';
 import FoodJournalPage from './pages/FoodJournalPage.jsx';
 import { getCityCenters } from './mockData.js';
 import {
+  API_BASE,
   fetchJson,
   getOptimizationsEnabled,
   getOptimizationReportsSnapshot,
@@ -23,7 +24,9 @@ import {
 } from './api.js';
 
 const ACTIVE_USER_STORAGE_KEY = 'eatatpenn-active-user';
+const GOOGLE_SESSION_STORAGE_KEY = 'eatatpenn-google-session';
 const QUERY_OPTIMIZATIONS_STORAGE_KEY = 'eatatpenn-query-optimizations-enabled';
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 function formatDuration(durationMs) {
   if (durationMs < 1000) {
@@ -180,6 +183,61 @@ function FromTeamPanel() {
   );
 }
 
+function GoogleSignInPanel({ googleIdentityReady, googleUser, onGoogleSignIn, onGoogleSignOut }) {
+  const [error, setError] = useState('');
+  const buttonContainerRef = React.useRef(null);
+  const googleLoginUri = `${API_BASE}/auth/google/redirect`;
+
+  useEffect(() => {
+    if (googleUser || !googleIdentityReady || !GOOGLE_CLIENT_ID || !window.google?.accounts?.id || !buttonContainerRef.current) {
+      return;
+    }
+
+    window.google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      ux_mode: 'redirect',
+      login_uri: googleLoginUri
+    });
+
+    buttonContainerRef.current.innerHTML = '';
+    window.google.accounts.id.renderButton(buttonContainerRef.current, {
+      type: 'standard',
+      theme: 'outline',
+      size: 'large',
+      text: 'signin_with',
+      shape: 'pill',
+      width: 260
+    });
+  }, [googleIdentityReady, googleLoginUri, googleUser, onGoogleSignIn]);
+
+  return (
+    <div className="google-signin-card">
+      <div className="eyebrow eyebrow--muted">Google sign-in</div>
+      {googleUser ? (
+        <div className="google-signin-card__profile">
+          {googleUser.picture ? <img className="google-signin-card__avatar" src={googleUser.picture} alt={googleUser.name} /> : null}
+          <div>
+            <div className="google-signin-card__name">{googleUser.name}</div>
+            <div className="muted-text">{googleUser.email || 'Signed in with Google'}</div>
+          </div>
+          <button className="btn btn-secondary" type="button" onClick={onGoogleSignOut}>
+            Sign out Google
+          </button>
+        </div>
+      ) : GOOGLE_CLIENT_ID ? (
+        <>
+          <p className="section-copy">Connect a Google account for an easier sign-in flow and quick access to Google Maps review actions.</p>
+          {googleIdentityReady ? <div ref={buttonContainerRef} /> : <div className="muted-text">Loading Google sign-in...</div>}
+        </>
+      ) : (
+        <div className="muted-text">Add `VITE_GOOGLE_CLIENT_ID` to enable Google sign-in.</div>
+      )}
+
+      {error ? <div className="error-banner">{error}</div> : null}
+    </div>
+  );
+}
+
 function getNearestCity(latitude, longitude) {
   const cityCenters = getCityCenters();
   let bestMatch = cityCenters[0];
@@ -197,8 +255,17 @@ function getNearestCity(latitude, longitude) {
 }
 
 export default function App() {
+  const location = useLocation();
   const navigate = useNavigate();
   const [activeUser, setActiveUser] = useState(null);
+  const [googleUser, setGoogleUser] = useState(() => {
+    try {
+      const stored = window.localStorage.getItem(GOOGLE_SESSION_STORAGE_KEY);
+      return stored ? JSON.parse(stored) : null;
+    } catch (_error) {
+      return null;
+    }
+  });
   const [signInUserId, setSignInUserId] = useState('');
   const [signInOpen, setSignInOpen] = useState(false);
   const [signInLoading, setSignInLoading] = useState(false);
@@ -223,8 +290,59 @@ export default function App() {
     setOptimizationsEnabled(nextValue);
     return nextValue;
   });
+  const [googleIdentityReady, setGoogleIdentityReady] = useState(Boolean(window.google?.accounts?.id));
 
   useEffect(() => subscribeToOptimizationMode(setOptimizationsOn), []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const encodedGoogleAuth = params.get('google_auth');
+    const googleAuthError = params.get('google_auth_error');
+
+    if (!encodedGoogleAuth && !googleAuthError) {
+      return;
+    }
+
+    if (encodedGoogleAuth) {
+      try {
+        const decoded = JSON.parse(window.atob(encodedGoogleAuth));
+        applyGoogleUser(decoded);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+
+    if (googleAuthError) {
+      setSignInError(googleAuthError);
+      setSignInOpen(true);
+    }
+
+    navigate(location.pathname, { replace: true });
+  }, [location.pathname, location.search, navigate]);
+
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID) {
+      return;
+    }
+
+    const existingScript = document.querySelector('script[data-google-gsi="true"]');
+    if (existingScript) {
+      if (window.google?.accounts?.id) {
+        setGoogleIdentityReady(true);
+      } else {
+        existingScript.addEventListener('load', () => setGoogleIdentityReady(true), { once: true });
+      }
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.dataset.googleGsi = 'true';
+    script.addEventListener('load', () => setGoogleIdentityReady(true), { once: true });
+    document.head.appendChild(script);
+  }, []);
 
   function applySignedInUser(user) {
     setActiveUser(user);
@@ -235,6 +353,15 @@ export default function App() {
       window.localStorage.setItem(ACTIVE_USER_STORAGE_KEY, JSON.stringify(user));
     } else {
       window.localStorage.removeItem(ACTIVE_USER_STORAGE_KEY);
+    }
+  }
+
+  function applyGoogleUser(user) {
+    setGoogleUser(user);
+    if (user) {
+      window.localStorage.setItem(GOOGLE_SESSION_STORAGE_KEY, JSON.stringify(user));
+    } else {
+      window.localStorage.removeItem(GOOGLE_SESSION_STORAGE_KEY);
     }
   }
 
@@ -389,6 +516,12 @@ export default function App() {
                 <span className="reviewer-inline-pill__label">Reviewer</span>
                 <span>{activeUser.name}</span>
               </Link>
+            ) : null}
+            {googleUser ? (
+              <div className="reviewer-inline-pill reviewer-inline-pill--google">
+                <span className="reviewer-inline-pill__label">Google</span>
+                <span>{googleUser.email || googleUser.name}</span>
+              </div>
             ) : null}
           </div>
           <div className="header-status-group">

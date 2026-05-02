@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { fetchJson } from '../api.js';
 import RestaurantCard from '../components/RestaurantCard.jsx';
+import GoogleRestaurantActions from '../components/GoogleRestaurantActions.jsx';
 import ReviewCard from '../components/ReviewCard.jsx';
 import Loading from '../components/Loading.jsx';
 import RestaurantMap from '../components/RestaurantMap.jsx';
@@ -102,6 +103,8 @@ export default function BusinessDetailPage() {
               {business.is_open ? 'Open now' : 'Closed now'}
             </span>
           </div>
+
+          <GoogleRestaurantActions restaurant={business} />
         </section>
 
         <section className="panel">

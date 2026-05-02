@@ -1,6 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import L from 'leaflet';
+import GoogleRestaurantActions from './GoogleRestaurantActions.jsx';
+
+function normalizeRestaurantPoint(restaurant) {
+  const lat = Number.parseFloat(restaurant.lat);
+  const lng = Number.parseFloat(restaurant.lng);
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return null;
+  }
+
+  return {
+    ...restaurant,
+    lat,
+    lng,
+    stars: restaurant.stars ?? restaurant.business_stars ?? null
+  };
+}
 
 function mapsLink(restaurant) {
   const query = [restaurant.name, restaurant.address, restaurant.city, restaurant.state].filter(Boolean).join(', ');
@@ -14,7 +31,7 @@ function markerLabel(restaurant) {
 
 export default function RestaurantMap({ restaurants, title, subtitle, selectedId, onSelect }) {
   const points = useMemo(
-    () => restaurants.filter((restaurant) => Number.isFinite(restaurant.lat) && Number.isFinite(restaurant.lng)),
+    () => restaurants.map(normalizeRestaurantPoint).filter(Boolean),
     [restaurants]
   );
   const mapRef = useRef(null);
@@ -134,6 +151,7 @@ export default function RestaurantMap({ restaurants, title, subtitle, selectedId
                 Open in Google Maps
               </a>
             </div>
+            <GoogleRestaurantActions restaurant={activeRestaurant} compact />
           </div>
         ) : (
           <div className="empty-state">No mappable restaurants available for this view.</div>
