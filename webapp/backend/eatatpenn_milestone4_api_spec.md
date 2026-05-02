@@ -240,30 +240,66 @@ Returns the city or cities most frequently reviewed by a selected user. This rou
 
 ---
 
-## Route 8 — Generous reviewers who consistently rate above business averages
+## Route 7 — User top reviewed category
 
 **Description:**  
-Returns users whose review ratings are always above the average rating of the businesses they reviewed. This route supports reviewer-behavior insight on the User Profile Page.
+Identifies a reviewer’s strongest category preference in context by finding the reviewer’s top city, splitting reviewed business categories, counting category frequency, computing a city/category baseline, and ranking category candidates. This supports personalized behavior insight on the User Profile Page.
 
 **Method / Path:**  
-`GET /api/users/generous-reviewers`
+`GET /api/users/:userId/top-category`
 
 ### Request Parameters
 
 | Name | Param Type | Data Type | Required | Description |
 |------|------------|-----------|----------|-------------|
-| limit | query | integer | no | Maximum number of rows to return |
+| userId | path | string | yes | Unique user identifier |
 
 ### Query Parameters Used in SQL
-- `limit`
+- `userId`
 
 ### Response Parameters
 
 | Name | Data Type | Description |
 |------|-----------|-------------|
 | user_id | string | User identifier |
-| name | string | User name |
-| total_reviews | integer | Number of qualifying reviews |
+| category | string | Most frequently reviewed category |
+| category_count | integer | Number of reviews associated with that category |
+| avg_user_category_stars | number | User's average rating for that category |
+| city_business_count | integer | Number of businesses in the user's top city with that category |
+| avg_city_category_stars | number | Average business stars for that category in the user's top city |
+
+---
+
+## Route 8 — Reviewer rating behavior compared with business baselines
+
+**Description:**  
+Returns a profile-specific reviewer behavior insight comparing a user's review stars to each reviewed business's average star rating. This route joins reviews to businesses, computes rating deltas, splits business categories with `LATERAL UNNEST`, aggregates overall and category-level behavior, ranks categories with a window function, and labels the reviewer as Generous, Balanced, or Critical. It supports reviewer-behavior insight on the User Profile Page.
+
+**Method / Path:**  
+`GET /api/users/:userId/rating-behavior`
+
+### Request Parameters
+
+| Name | Param Type | Data Type | Required | Description |
+|------|------------|-----------|----------|-------------|
+| userId | path | string | yes | Unique user identifier |
+
+### Query Parameters Used in SQL
+- `userId`
+
+### Response Parameters
+
+| Name | Data Type | Description |
+|------|-----------|-------------|
+| user_id | string | User identifier |
+| total_reviews | integer | Number of reviews included in the behavior calculation |
+| avg_rating_delta | number | Average difference between user's review stars and business average stars |
+| above_avg_share | number | Share of reviews above the business average |
+| rating_style | string | Generous, Balanced, or Critical behavior label |
+| strongest_positive_category | string | Category where the reviewer is most above baseline |
+| category_review_count | integer | Number of reviews in that category |
+| category_avg_rating_delta | number | Average rating delta in that category |
+| category_above_avg_share | number | Share of category reviews above business average |
 
 ---
 

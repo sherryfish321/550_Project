@@ -563,6 +563,49 @@ input {
   white-space: nowrap;
 }
 
+.reviewer-insight-list {
+  margin-top: 18px;
+  display: grid;
+  gap: 10px;
+}
+
+.reviewer-insight-list__title {
+  margin: 6px 0 0;
+  color: var(--ink);
+  font-size: 1.08rem;
+}
+
+.reviewer-behavior-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.reviewer-behavior-card {
+  padding: 12px 13px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.reviewer-behavior-card--wide {
+  grid-column: 1 / -1;
+}
+
+.reviewer-behavior-card span {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.reviewer-behavior-card strong {
+  display: block;
+  margin-top: 5px;
+  color: var(--ink);
+  font-size: 1.08rem;
+}
+
 .journal-page {
   display: grid;
   gap: 24px;
@@ -1655,6 +1698,12 @@ input {
   margin-top: 8px;
   font-size: 1.4rem;
   font-weight: 700;
+}
+
+.metric-value--small {
+  font-size: 1.12rem;
+  line-height: 1.2;
+  word-break: break-word;
 }
 
 .grid-two,

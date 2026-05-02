@@ -316,31 +316,66 @@ Returns the user's most frequently reviewed city or cities. This route returns a
 
 ---
 
-## Route 11 - Generous reviewers
+## Route 10b - Top reviewed category for a user
 
 **Used by:** User Profile page  
-**Method / Path:** `GET /api/users/generous-reviewers`
+**Method / Path:** `GET /api/users/:userId/top-category`
 
 ### Description
-Returns users whose average rating is above the overall average business rating in the dataset.
+Returns the user's strongest reviewed category in context. This complex query finds the user's top review city, splits comma-separated business categories, counts the user's category interactions, computes a city/category baseline, and ranks categories with a window function.
 
 ### Request Parameters
 
 | Name | Param Type | Data Type | Required | Description |
 |------|------------|-----------|----------|-------------|
-| limit | query | integer | no | Maximum number of rows to return |
+| userId | path | string | yes | User identifier |
 
 ### Query Parameters Used in SQL
-- `limit`
+- `userId`
 
 ### Response Parameters
 
 | Name | Data Type | Description |
 |------|-----------|-------------|
 | user_id | string | User identifier |
-| name | string | User name |
-| total_reviews | integer | User review count |
-| average_stars | number | User average star rating |
+| category | string | Most frequently reviewed category |
+| category_count | integer | Number of reviews in that category |
+| avg_user_category_stars | number | User's average rating for that category |
+| city_business_count | integer | Number of businesses in the user's top city with that category |
+| avg_city_category_stars | number | Average business stars for that category in the user's top city |
+
+---
+
+## Route 11 - Reviewer rating behavior
+
+**Used by:** User Profile page  
+**Method / Path:** `GET /api/users/:userId/rating-behavior`
+
+### Description
+Returns a profile-specific reviewer behavior insight comparing the user's review stars to each reviewed business's average star rating. This complex query joins reviews to businesses, computes rating deltas, splits business categories with `LATERAL UNNEST`, aggregates overall and category-level behavior, ranks categories with a window function, and labels the reviewer as Generous, Balanced, or Critical.
+
+### Request Parameters
+
+| Name | Param Type | Data Type | Required | Description |
+|------|------------|-----------|----------|-------------|
+| userId | path | string | yes | User identifier |
+
+### Query Parameters Used in SQL
+- `userId`
+
+### Response Parameters
+
+| Name | Data Type | Description |
+|------|-----------|-------------|
+| user_id | string | User identifier |
+| total_reviews | integer | Number of reviews included in the behavior calculation |
+| avg_rating_delta | number | Average difference between user's review stars and business average stars |
+| above_avg_share | number | Share of reviews above the business average |
+| rating_style | string | Generous, Balanced, or Critical behavior label |
+| strongest_positive_category | string | Category where the reviewer is most above baseline |
+| category_review_count | integer | Number of reviews in that category |
+| category_avg_rating_delta | number | Average rating delta in that category |
+| category_above_avg_share | number | Share of category reviews above business average |
 
 ---
 

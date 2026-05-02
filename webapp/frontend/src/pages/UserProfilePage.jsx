@@ -4,11 +4,15 @@ import { fetchJson } from '../api.js';
 import Loading from '../components/Loading.jsx';
 import RestaurantMap from '../components/RestaurantMap.jsx';
 
-function buildSummary(user, topCity, tasteProfile) {
+function buildSummary(user, topCity, topCategory, tasteProfile) {
   const pieces = [];
 
   if (topCity?.city) {
     pieces.push(`Mostly reviews restaurants in ${topCity.city}.`);
+  }
+
+  if (topCategory?.category) {
+    pieces.push(`Most often interacts with ${topCategory.category}.`);
   }
 
   if (tasteProfile?.avg_stars_given !== null && tasteProfile?.avg_stars_given !== undefined) {
@@ -36,8 +40,10 @@ export default function UserProfilePage() {
   const { userId } = useParams();
   const [resolvedUser, setResolvedUser] = useState(null);
   const [topCity, setTopCity] = useState(null);
+  const [topCategory, setTopCategory] = useState(null);
   const [activity, setActivity] = useState([]);
   const [tasteProfile, setTasteProfile] = useState(null);
+  const [ratingBehavior, setRatingBehavior] = useState(null);
   const [recommendations, setRecommendations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -54,11 +60,13 @@ export default function UserProfilePage() {
           throw new Error('No user ID was provided for this profile.');
         }
 
-        const [userData, topCityData, activityData, tasteData, recommendationData] = await Promise.allSettled([
+        const [userData, topCityData, topCategoryData, activityData, tasteData, behaviorData, recommendationData] = await Promise.allSettled([
           fetchJson(`/users/${userId}`),
           fetchJson(`/users/${userId}/top-city`),
+          fetchJson(`/users/${userId}/top-category`),
           fetchJson(`/users/${userId}/activity?limit=20`),
           fetchJson(`/users/${userId}/taste-profile`),
+          fetchJson(`/users/${userId}/rating-behavior`),
           fetchJson(`/users/${userId}/recommendations?limit=6`)
         ]);
 
@@ -68,12 +76,14 @@ export default function UserProfilePage() {
 
         setResolvedUser(userData.status === 'fulfilled' ? userData.value : null);
         setTopCity(topCityData.status === 'fulfilled' ? topCityData.value?.[0] ?? null : null);
+        setTopCategory(topCategoryData.status === 'fulfilled' ? topCategoryData.value?.[0] ?? null : null);
         setActivity(activityData.status === 'fulfilled' ? activityData.value : []);
         setTasteProfile(tasteData.status === 'fulfilled' ? tasteData.value : null);
+        setRatingBehavior(behaviorData.status === 'fulfilled' ? behaviorData.value : null);
         setRecommendations(recommendationData.status === 'fulfilled' ? recommendationData.value : []);
 
-        if ([userData, topCityData, activityData, tasteData].some((result) => result.status === 'rejected')) {
-          const firstError = [userData, topCityData, activityData, tasteData]
+        if ([userData, topCityData, topCategoryData, activityData, tasteData].some((result) => result.status === 'rejected')) {
+          const firstError = [userData, topCityData, topCategoryData, activityData, tasteData]
             .find((result) => result.status === 'rejected');
           setError(firstError?.reason?.message || 'Some profile sections could not be loaded.');
         }
@@ -82,8 +92,10 @@ export default function UserProfilePage() {
           console.error(err);
           setResolvedUser(null);
           setTopCity(null);
+          setTopCategory(null);
           setActivity([]);
           setTasteProfile(null);
+          setRatingBehavior(null);
           setRecommendations([]);
           setError(err.message || 'Unable to load user profile.');
         }
@@ -102,8 +114,8 @@ export default function UserProfilePage() {
   }, [userId]);
 
   const profileSummary = useMemo(
-    () => buildSummary(resolvedUser, topCity, tasteProfile),
-    [resolvedUser, topCity, tasteProfile]
+    () => buildSummary(resolvedUser, topCity, topCategory, tasteProfile),
+    [resolvedUser, topCity, topCategory, tasteProfile]
   );
 
   if (loading) return <Loading />;
@@ -123,7 +135,11 @@ export default function UserProfilePage() {
               <div className="metric-label">Top city</div>
               <div className="metric-value">{topCity?.city || 'Unknown'}</div>
             </div>
-            <Link className="metric-card metric-card--link" to={`/users/${userId}/reviews`} target="_self">
+            <div className="metric-card">
+              <div className="metric-label">Top category</div>
+              <div className="metric-value metric-value--small">{topCategory?.category || 'Unknown'}</div>
+            </div>
+            <Link className="metric-card metric-card--link" to={`/users/${userId}/reviews`}>
               <div className="metric-label">Reviews there</div>
               <div className="metric-value">{topCity?.city_count || 0}</div>
             </Link>
@@ -228,6 +244,26 @@ export default function UserProfilePage() {
               <div className="metric-label">Tracked activity</div>
               <div className="metric-value">{tasteProfile?.activity_count ?? 0}</div>
             </div>
+            {ratingBehavior ? (
+              <>
+                <div className="metric-card">
+                  <div className="metric-label">Rating style</div>
+                  <div className="metric-value metric-value--small">{ratingBehavior.rating_style}</div>
+                </div>
+                <div className="metric-card">
+                  <div className="metric-label">Above baseline</div>
+                  <div className="metric-value">{Math.round(Number(ratingBehavior.above_avg_share || 0) * 100)}%</div>
+                </div>
+                <div className="metric-card">
+                  <div className="metric-label">Avg delta</div>
+                  <div className="metric-value">{Number(ratingBehavior.avg_rating_delta || 0).toFixed(2)}</div>
+                </div>
+                <div className="metric-card">
+                  <div className="metric-label">Strongest category</div>
+                  <div className="metric-value metric-value--small">{ratingBehavior.strongest_positive_category || 'Unknown'}</div>
+                </div>
+              </>
+            ) : null}
           </div>
         </section>
 

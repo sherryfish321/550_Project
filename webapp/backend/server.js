@@ -909,28 +909,172 @@ app.get('/api/users/:userId/top-city', async (req, res) => {
   return runQuery(req, res, queryText, [userId]);
 });
 
-app.get('/api/users/generous-reviewers', async (req, res) => {
-  const limit = parseInteger(req.query.limit, 20);
+app.get('/api/users/:userId/top-category', async (req, res) => {
+  const { userId } = req.params;
 
   const queryText = `
+    WITH target_user_reviews AS (
+      SELECT
+        r.user_id,
+        r.business_id,
+        r.stars AS user_review_stars,
+        b.city,
+        b.state,
+        b.categories
+      FROM review AS r
+      JOIN business AS b
+        ON r.business_id = b.business_id
+      WHERE r.user_id = $1
+    ),
+    top_user_city AS (
+      SELECT
+        user_id,
+        city,
+        state,
+        COUNT(*) AS city_review_count
+      FROM target_user_reviews
+      GROUP BY user_id, city, state
+      ORDER BY city_review_count DESC, city ASC, state ASC
+      LIMIT 1
+    ),
+    user_business_categories AS (
+      SELECT
+        tur.user_id,
+        TRIM(category_item) AS category,
+        COUNT(*)::int AS category_count,
+        ROUND(AVG(tur.user_review_stars)::numeric, 2)::float AS avg_user_category_stars
+      FROM target_user_reviews AS tur,
+      LATERAL UNNEST(STRING_TO_ARRAY(tur.categories, ',')) AS category_item
+      WHERE TRIM(category_item) <> ''
+        AND LOWER(TRIM(category_item)) <> 'restaurants'
+      GROUP BY tur.user_id, TRIM(category_item)
+    ),
+    city_category_baseline AS (
+      SELECT
+        tuc.city,
+        tuc.state,
+        TRIM(category_item) AS category,
+        COUNT(DISTINCT b.business_id)::int AS city_business_count,
+        ROUND(AVG(b.stars)::numeric, 2)::float AS avg_city_category_stars
+      FROM top_user_city AS tuc
+      JOIN business AS b
+        ON LOWER(b.city) = LOWER(tuc.city)
+       AND UPPER(b.state) = UPPER(tuc.state),
+      LATERAL UNNEST(STRING_TO_ARRAY(b.categories, ',')) AS category_item
+      WHERE TRIM(category_item) <> ''
+        AND LOWER(TRIM(category_item)) <> 'restaurants'
+      GROUP BY tuc.city, tuc.state, TRIM(category_item)
+    ),
+    ranked_categories AS (
+      SELECT
+        ubc.user_id,
+        ubc.category,
+        ubc.category_count,
+        ubc.avg_user_category_stars,
+        COALESCE(ccb.city_business_count, 0) AS city_business_count,
+        ccb.avg_city_category_stars,
+        RANK() OVER (
+          PARTITION BY ubc.user_id
+          ORDER BY
+            ubc.category_count DESC,
+            (ubc.avg_user_category_stars - COALESCE(ccb.avg_city_category_stars, 0)) DESC,
+            ubc.category ASC
+        ) AS category_rank
+      FROM user_business_categories AS ubc
+      LEFT JOIN city_category_baseline AS ccb
+        ON LOWER(ccb.category) = LOWER(ubc.category)
+    )
     SELECT
-      u.user_id,
-      u.name,
-      u.review_count::int AS total_reviews,
-      u.average_stars
-    FROM users AS u
-    WHERE u.review_count > 0
-      AND u.average_stars IS NOT NULL
-      AND u.average_stars > (
-        SELECT AVG(b.stars)
-        FROM business AS b
-        WHERE b.stars IS NOT NULL
-      )
-    ORDER BY u.review_count DESC, u.average_stars DESC, u.name ASC, u.user_id ASC
-    LIMIT $1
+      user_id,
+      category,
+      category_count,
+      avg_user_category_stars,
+      city_business_count,
+      avg_city_category_stars
+    FROM ranked_categories
+    WHERE category_rank = 1
   `;
 
-  return runQuery(req, res, queryText, [limit]);
+  return runQuery(req, res, queryText, [userId]);
+});
+
+app.get('/api/users/:userId/rating-behavior', async (req, res) => {
+  const { userId } = req.params;
+
+  const queryText = `
+    WITH user_reviews AS (
+      SELECT
+        r.user_id,
+        r.review_id,
+        r.business_id,
+        r.stars AS review_stars,
+        b.stars AS business_avg_stars,
+        b.categories,
+        (r.stars - b.stars) AS rating_delta
+      FROM review AS r
+      JOIN business AS b
+        ON r.business_id = b.business_id
+      WHERE r.user_id = $1
+    ),
+    category_behavior AS (
+      SELECT
+        user_id,
+        TRIM(category_item) AS category,
+        COUNT(*)::int AS review_count,
+        ROUND(AVG(rating_delta)::numeric, 2)::float AS avg_rating_delta,
+        ROUND(AVG(CASE WHEN rating_delta > 0 THEN 1 ELSE 0 END)::numeric, 2)::float AS above_avg_share
+      FROM user_reviews,
+      LATERAL UNNEST(STRING_TO_ARRAY(categories, ',')) AS category_item
+      WHERE TRIM(category_item) <> ''
+        AND LOWER(TRIM(category_item)) <> 'restaurants'
+      GROUP BY user_id, TRIM(category_item)
+    ),
+    ranked_categories AS (
+      SELECT
+        user_id,
+        category,
+        review_count,
+        avg_rating_delta,
+        above_avg_share,
+        RANK() OVER (
+          PARTITION BY user_id
+          ORDER BY above_avg_share DESC, review_count DESC, avg_rating_delta DESC, category ASC
+        ) AS behavior_rank
+      FROM category_behavior
+    ),
+    overall_behavior AS (
+      SELECT
+        user_id,
+        COUNT(*)::int AS total_reviews,
+        ROUND(AVG(rating_delta)::numeric, 2)::float AS avg_rating_delta,
+        ROUND(AVG(CASE WHEN rating_delta > 0 THEN 1 ELSE 0 END)::numeric, 2)::float AS above_avg_share
+      FROM user_reviews
+      GROUP BY user_id
+    )
+    SELECT
+      ob.user_id,
+      ob.total_reviews,
+      ob.avg_rating_delta,
+      ob.above_avg_share,
+      CASE
+        WHEN ob.above_avg_share >= 0.65 THEN 'Generous'
+        WHEN ob.above_avg_share <= 0.35 THEN 'Critical'
+        ELSE 'Balanced'
+      END AS rating_style,
+      rc.category AS strongest_positive_category,
+      rc.review_count AS category_review_count,
+      rc.avg_rating_delta AS category_avg_rating_delta,
+      rc.above_avg_share AS category_above_avg_share
+    FROM overall_behavior AS ob
+    LEFT JOIN ranked_categories AS rc
+      ON ob.user_id = rc.user_id
+     AND rc.behavior_rank = 1
+  `;
+
+  return runQuery(req, res, queryText, [userId], {
+    single: true,
+    notFoundMessage: 'Rating behavior not found'
+  });
 });
 
 app.get('/api/users/default', async (req, res) => {
