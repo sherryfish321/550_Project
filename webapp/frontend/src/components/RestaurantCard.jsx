@@ -8,7 +8,7 @@ export default function RestaurantCard({ restaurant, compact = false, showReview
         <div>
           <div className="eyebrow">{restaurant.neighborhood || `${restaurant.city}, ${restaurant.state}`}</div>
           <h3>
-            <Link className="restaurant-card__link" to={`/businesses/${restaurant.business_id}`}>
+            <Link className="restaurant-card__link" to={`/businesses/${restaurant.business_id}`} target="_self">
               {restaurant.name}
             </Link>
           </h3>

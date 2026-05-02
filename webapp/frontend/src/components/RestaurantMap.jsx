@@ -127,10 +127,10 @@ export default function RestaurantMap({ restaurants, title, subtitle, selectedId
               {[activeRestaurant.address, activeRestaurant.city, activeRestaurant.state].filter(Boolean).join(', ')}
             </p>
             <div className="split-actions">
-              <Link className="btn btn-primary" to={`/businesses/${activeRestaurant.business_id}`}>
+              <Link className="btn btn-primary" to={`/businesses/${activeRestaurant.business_id}`} target="_self">
                 Open restaurant
               </Link>
-              <a className="btn btn-secondary" href={mapsLink(activeRestaurant)} target="_blank" rel="noreferrer">
+              <a className="btn btn-secondary" href={mapsLink(activeRestaurant)} rel="noreferrer">
                 Open in Google Maps
               </a>
             </div>

@@ -59,7 +59,7 @@ export default function UserReviewsPage() {
             <h1 className="detail-title">{resolvedUser?.name || 'Reviewer'}&apos;s reviews</h1>
             <p className="section-copy">Recent restaurants this reviewer has rated, ordered by review date.</p>
           </div>
-          <Link className="btn btn-secondary" to={`/users/${userId}`}>
+          <Link className="btn btn-secondary" to={`/users/${userId}`} target="_self">
             Back to profile
           </Link>
         </div>
@@ -70,7 +70,7 @@ export default function UserReviewsPage() {
         <div className="profile-stack">
           {activity.map((row, idx) => (
             <div className="activity-item activity-item--card" key={`${row.business_id}-${row.review_date}-${idx}`}>
-              <Link className="activity-link" to={`/businesses/${row.business_id}`}>{row.business_name}</Link>
+              <Link className="activity-link" to={`/businesses/${row.business_id}`} target="_self">{row.business_name}</Link>
               <p className="muted-text">{row.city}, {row.state}</p>
               <div className="chip-row">
                 <span className="chip">★ {row.stars}</span>

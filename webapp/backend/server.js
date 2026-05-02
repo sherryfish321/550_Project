@@ -4,9 +4,21 @@ import { pool, getDbDiagnostics } from './db.js';
 import { getOptionalEnv } from './env.js';
 
 const app = express();
+const queryReports = [];
 
-app.use(cors());
+app.use(cors({
+  exposedHeaders: [
+    'X-Query-Optimizations',
+    'X-Query-Optimization-Mode',
+    'X-Query-Optimization-Summary',
+    'X-Query-Optimization-Details'
+  ]
+}));
 app.use(express.json());
+app.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 function parseInteger(value, fallback, { min = 1, max = 100 } = {}) {
   if (value === undefined) {
@@ -50,9 +62,164 @@ function handleServerError(res, err) {
   return res.status(500).json({ error: 'Internal server error' });
 }
 
-async function runQuery(res, queryText, params, { single = false, notFoundMessage } = {}) {
+function requestWantsOptimizations(req) {
+  return parseBoolean(req.get('x-query-optimizations-enabled')) !== false;
+}
+
+function recordQueryReport(report) {
+  queryReports.unshift({
+    ...report,
+    capturedAt: new Date().toISOString()
+  });
+
+  if (queryReports.length > 12) {
+    queryReports.length = 12;
+  }
+}
+
+function walkPlan(node, visit) {
+  if (!node) {
+    return;
+  }
+
+  visit(node);
+  for (const child of node.Plans ?? []) {
+    walkPlan(child, visit);
+  }
+}
+
+function summarizePlan(plan) {
+  const indexNames = new Set();
+  const scanTypes = new Set();
+  const joinTypes = new Set();
+  const helperFeatures = new Set();
+
+  walkPlan(plan, (node) => {
+    const nodeType = node['Node Type'];
+    const indexName = node['Index Name'];
+
+    if (indexName) {
+      indexNames.add(indexName);
+    }
+
+    if (nodeType === 'Index Scan') {
+      scanTypes.add('index scan');
+    }
+    if (nodeType === 'Index Only Scan') {
+      scanTypes.add('index-only scan');
+    }
+    if (nodeType === 'Bitmap Index Scan' || nodeType === 'Bitmap Heap Scan') {
+      scanTypes.add('bitmap scan');
+    }
+    if (nodeType === 'Memoize') {
+      helperFeatures.add('memoize');
+    }
+    if (nodeType === 'Incremental Sort') {
+      helperFeatures.add('incremental sort');
+    }
+    if (nodeType === 'Gather' || nodeType === 'Gather Merge' || Number(node['Workers Planned'] ?? 0) > 0) {
+      helperFeatures.add('parallel planning');
+    }
+    if (nodeType === 'Hash Join' || nodeType === 'Merge Join' || nodeType === 'Nested Loop') {
+      joinTypes.add(nodeType.toLowerCase());
+    }
+  });
+
+  const limitedIndexNames = Array.from(indexNames).slice(0, 3);
+  const details = [];
+
+  if (scanTypes.size > 0) {
+    details.push(`Planner used ${Array.from(scanTypes).join(', ')} nodes.`);
+  }
+  if (limitedIndexNames.length > 0) {
+    details.push(`Referenced indexes: ${limitedIndexNames.join(', ')}${indexNames.size > limitedIndexNames.length ? ', ...' : ''}.`);
+  }
+  if (joinTypes.size > 0) {
+    details.push(`Join strategies: ${Array.from(joinTypes).join(', ')}.`);
+  }
+  if (helperFeatures.size > 0) {
+    details.push(`Extra planner helpers: ${Array.from(helperFeatures).join(', ')}.`);
+  }
+  if (details.length === 0) {
+    details.push('Planner used its default execution path without surfacing index or memoization nodes in EXPLAIN.');
+  }
+
+  return {
+    mode: 'enabled',
+    summary: details[0],
+    details
+  };
+}
+
+async function buildOptimizationReport(queryText, params) {
+  const explainQuery = `EXPLAIN (FORMAT JSON) ${queryText}`;
+  const explainResult = await pool.query(explainQuery, params);
+  const explainPayload = explainResult.rows[0]?.['QUERY PLAN']?.[0];
+
+  if (!explainPayload?.Plan) {
+    return {
+      mode: 'enabled',
+      summary: 'Planner report unavailable for this query.',
+      details: ['EXPLAIN did not return a plan payload for this request.']
+    };
+  }
+
+  return summarizePlan(explainPayload.Plan);
+}
+
+async function executeWithoutIndexOptimizations(queryText, params) {
+  const client = await pool.connect();
+
   try {
-    const result = await pool.query(queryText, params);
+    await client.query('BEGIN');
+    await client.query('SET LOCAL enable_indexscan = off');
+    await client.query('SET LOCAL enable_bitmapscan = off');
+    await client.query('SET LOCAL enable_indexonlyscan = off');
+    await client.query('SET LOCAL enable_memoize = off');
+    await client.query('SET LOCAL plan_cache_mode = force_custom_plan');
+
+    const result = await client.query(queryText, params);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function runQuery(req, res, queryText, params, { single = false, notFoundMessage } = {}) {
+  try {
+    const startedAt = performance.now();
+    const optimizationsEnabled = requestWantsOptimizations(req);
+    const optimizationReport = optimizationsEnabled
+      ? await buildOptimizationReport(queryText, params)
+      : {
+          mode: 'disabled',
+          summary: 'Comparison mode disabled index-assisted planner features for this request.',
+          details: [
+            'Index scans, bitmap scans, index-only scans, and memoize were turned off before the query ran.',
+            'Request and response caching were bypassed with no-store headers.'
+          ]
+        };
+    const result = optimizationsEnabled
+      ? await pool.query(queryText, params)
+      : await executeWithoutIndexOptimizations(queryText, params);
+    const durationMs = performance.now() - startedAt;
+
+    res.set('X-Query-Optimizations', optimizationsEnabled ? 'enabled' : 'disabled');
+    res.set('X-Query-Optimization-Mode', optimizationReport.mode);
+    res.set('X-Query-Optimization-Summary', optimizationReport.summary);
+    res.set('X-Query-Optimization-Details', optimizationReport.details.join(' || '));
+    recordQueryReport({
+      path: req.originalUrl,
+      status: 'success',
+      mode: optimizationReport.mode,
+      summary: optimizationReport.summary,
+      details: optimizationReport.details,
+      durationMs
+    });
     if (single) {
       if (result.rows.length === 0) {
         return res.status(404).json({ error: notFoundMessage ?? 'Resource not found' });
@@ -62,6 +229,14 @@ async function runQuery(res, queryText, params, { single = false, notFoundMessag
 
     return res.json(result.rows);
   } catch (err) {
+    recordQueryReport({
+      path: req.originalUrl,
+      status: 'error',
+      mode: requestWantsOptimizations(req) ? 'enabled' : 'disabled',
+      summary: 'The query failed before a complete optimization report could be returned.',
+      details: [err.message],
+      durationMs: null
+    });
     return handleServerError(res, err);
   }
 }
@@ -78,6 +253,10 @@ app.get('/api/health/db', async (_req, res) => {
   }
 
   return res.json(diagnostics);
+});
+
+app.get('/api/query-reports', (_req, res) => {
+  res.json(queryReports);
 });
 
 app.get('/api/businesses/search', async (req, res) => {
@@ -108,7 +287,7 @@ app.get('/api/businesses/search', async (req, res) => {
     LIMIT $4
   `;
 
-  return runQuery(res, queryText, [city ?? null, state ?? null, takeout ?? null, limit]);
+  return runQuery(req, res, queryText, [city ?? null, state ?? null, takeout ?? null, limit]);
 });
 
 app.get('/api/businesses/search-with-reviews', async (req, res) => {
@@ -190,7 +369,7 @@ app.get('/api/businesses/search-with-reviews', async (req, res) => {
     LIMIT $4
   `;
 
-  return runQuery(res, queryText, [city, state, takeout ?? null, limit, reviewLimit]);
+  return runQuery(req, res, queryText, [city, state, takeout ?? null, limit, reviewLimit]);
 });
 
 app.get('/api/businesses/search-by-name', async (req, res) => {
@@ -228,7 +407,7 @@ app.get('/api/businesses/search-by-name', async (req, res) => {
     LIMIT $2
   `;
 
-  return runQuery(res, queryText, [name, limit]);
+  return runQuery(req, res, queryText, [name, limit]);
 });
 
 app.get('/api/businesses/search-by-category', async (req, res) => {
@@ -273,7 +452,7 @@ app.get('/api/businesses/search-by-category', async (req, res) => {
     LIMIT $5
   `;
 
-  return runQuery(res, queryText, [category, city ?? null, state ?? null, takeout ?? null, limit]);
+  return runQuery(req, res, queryText, [category, city ?? null, state ?? null, takeout ?? null, limit]);
 });
 
 app.get('/api/businesses/filter', async (req, res) => {
@@ -315,7 +494,7 @@ app.get('/api/businesses/filter', async (req, res) => {
     LIMIT $5
   `;
 
-  return runQuery(res, queryText, [state, minStars, minReviews, isOpen ?? null, limit]);
+  return runQuery(req, res, queryText, [state, minStars, minReviews, isOpen ?? null, limit]);
 });
 
 app.get('/api/businesses/:businessId', async (req, res) => {
@@ -347,7 +526,7 @@ app.get('/api/businesses/:businessId', async (req, res) => {
       b.review_count
   `;
 
-  return runQuery(res, queryText, [businessId], {
+  return runQuery(req, res, queryText, [businessId], {
     single: true,
     notFoundMessage: 'Business not found'
   });
@@ -376,7 +555,7 @@ app.get('/api/businesses/:businessId/reviews', async (req, res) => {
     LIMIT $2
   `;
 
-  return runQuery(res, queryText, [businessId, limit]);
+  return runQuery(req, res, queryText, [businessId, limit]);
 });
 
 app.get('/api/businesses/:businessId/recommendations', async (req, res) => {
@@ -422,7 +601,7 @@ app.get('/api/businesses/:businessId/recommendations', async (req, res) => {
     LIMIT $2
   `;
 
-  return runQuery(res, queryText, [businessId, limit]);
+  return runQuery(req, res, queryText, [businessId, limit]);
 });
 
 app.get('/api/analytics/featured-restaurants', async (req, res) => {
@@ -457,7 +636,7 @@ app.get('/api/analytics/featured-restaurants', async (req, res) => {
     LIMIT $2
   `;
 
-  return runQuery(res, queryText, [state ?? null, limit]);
+  return runQuery(req, res, queryText, [state ?? null, limit]);
 });
 
 app.get('/api/users/:userId/top-city', async (req, res) => {
@@ -494,7 +673,7 @@ app.get('/api/users/:userId/top-city', async (req, res) => {
     WHERE city_rank = 1
   `;
 
-  return runQuery(res, queryText, [userId]);
+  return runQuery(req, res, queryText, [userId]);
 });
 
 app.get('/api/users/generous-reviewers', async (req, res) => {
@@ -518,10 +697,10 @@ app.get('/api/users/generous-reviewers', async (req, res) => {
     LIMIT $1
   `;
 
-  return runQuery(res, queryText, [limit]);
+  return runQuery(req, res, queryText, [limit]);
 });
 
-app.get('/api/users/default', async (_req, res) => {
+app.get('/api/users/default', async (req, res) => {
   const queryText = `
     SELECT
       u.user_id,
@@ -530,7 +709,7 @@ app.get('/api/users/default', async (_req, res) => {
     WHERE TRIM(u.user_id) = $1
   `;
 
-  return runQuery(res, queryText, ['pb4r35GQnVCsfM8My6IHJw'], {
+  return runQuery(req, res, queryText, ['pb4r35GQnVCsfM8My6IHJw'], {
     single: true,
     notFoundMessage: 'Default user not found'
   });
@@ -549,7 +728,7 @@ app.get('/api/users/:userId', async (req, res) => {
     WHERE LOWER(TRIM(u.user_id)) = LOWER(TRIM($1))
   `;
 
-  return runQuery(res, queryText, [userId], {
+  return runQuery(req, res, queryText, [userId], {
     single: true,
     notFoundMessage: 'User not found'
   });
@@ -583,7 +762,7 @@ app.get('/api/users/:userId/activity', async (req, res) => {
     LIMIT $2
   `;
 
-  return runQuery(res, queryText, [userId, limit, startDate || null, endDate || null]);
+  return runQuery(req, res, queryText, [userId, limit, startDate || null, endDate || null]);
 });
 
 app.get('/api/users/:userId/taste-profile', async (req, res) => {
@@ -601,7 +780,7 @@ app.get('/api/users/:userId/taste-profile', async (req, res) => {
     WHERE r.user_id = $1
   `;
 
-  return runQuery(res, queryText, [userId], {
+  return runQuery(req, res, queryText, [userId], {
     single: true,
     notFoundMessage: 'Taste profile not found'
   });
@@ -652,7 +831,7 @@ app.get('/api/users/:userId/recommendations', async (req, res) => {
     LIMIT $2
   `;
 
-  return runQuery(res, queryText, [userId, limit]);
+  return runQuery(req, res, queryText, [userId, limit]);
 });
 
 app.get('/api/analytics/business-distribution', async (req, res) => {
@@ -671,7 +850,7 @@ app.get('/api/analytics/business-distribution', async (req, res) => {
     ORDER BY b.state ASC, business_count DESC
   `;
 
-  return runQuery(res, queryText, [state ?? null, minCount]);
+  return runQuery(req, res, queryText, [state ?? null, minCount]);
 });
 
 app.get('/api/analytics/philadelphia-most-reviewed', async (req, res) => {
@@ -695,7 +874,7 @@ app.get('/api/analytics/philadelphia-most-reviewed', async (req, res) => {
     LIMIT $1
   `;
 
-  return runQuery(res, queryText, [limit]);
+  return runQuery(req, res, queryText, [limit]);
 });
 
 app.get('/api/analytics/philadelphia-top-rated', async (req, res) => {
@@ -720,7 +899,7 @@ app.get('/api/analytics/philadelphia-top-rated', async (req, res) => {
     LIMIT $1
   `;
 
-  return runQuery(res, queryText, [limit, minReviews]);
+  return runQuery(req, res, queryText, [limit, minReviews]);
 });
 
 app.get('/api/analytics/philadelphia-takeout', async (req, res) => {
@@ -746,7 +925,7 @@ app.get('/api/analytics/philadelphia-takeout', async (req, res) => {
     LIMIT $1
   `;
 
-  return runQuery(res, queryText, [limit]);
+  return runQuery(req, res, queryText, [limit]);
 });
 
 app.get('/api/analytics/upenn-nearby', async (req, res) => {
@@ -779,7 +958,7 @@ app.get('/api/analytics/upenn-nearby', async (req, res) => {
     LIMIT $1
   `;
 
-  return runQuery(res, queryText, [limit]);
+  return runQuery(req, res, queryText, [limit]);
 });
 
 app.get('/api/test-db', async (_req, res) => {

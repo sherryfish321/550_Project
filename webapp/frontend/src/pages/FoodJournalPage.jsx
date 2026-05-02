@@ -335,7 +335,7 @@ export default function FoodJournalPage() {
           </p>
 
           <div className="journal-hero__actions">
-            <Link className="btn btn-secondary" to={`/users/${userId}`}>
+            <Link className="btn btn-secondary" to={`/users/${userId}`} target="_self">
               Back to profile
             </Link>
             <button className="btn btn-primary" type="button" onClick={handleUploadClick}>
@@ -492,6 +492,7 @@ export default function FoodJournalPage() {
                   className="journal-review-card"
                   key={`${review.business_id}-${review.review_date}-${index}`}
                   to={`/businesses/${review.business_id}`}
+                  target="_self"
                 >
                   <div>
                     <strong>{review.business_name}</strong>

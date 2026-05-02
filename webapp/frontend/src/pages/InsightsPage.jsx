@@ -83,7 +83,7 @@ function getMeta(tabKey, item) {
 
 function SpotlightCard({ tabKey, item, rank }) {
   return (
-    <Link className={`spotlight-card spotlight-card--rank-${rank}`} to={`/businesses/${item.business_id}`}>
+    <Link className={`spotlight-card spotlight-card--rank-${rank}`} to={`/businesses/${item.business_id}`} target="_self">
       <div className="spotlight-card__rank">#{rank}</div>
       <div className="spotlight-card__eyebrow">{getBadge(tabKey, item)}</div>
       <h3 className="spotlight-card__title">{item.name}</h3>
@@ -98,7 +98,7 @@ function SpotlightCard({ tabKey, item, rank }) {
 
 function RankedCard({ tabKey, item, rank }) {
   return (
-    <Link className="ranked-card" to={`/businesses/${item.business_id}`}>
+    <Link className="ranked-card" to={`/businesses/${item.business_id}`} target="_self">
       <div className="ranked-card__rank">#{rank}</div>
       <div className="ranked-card__body">
         <div className="ranked-card__topline">

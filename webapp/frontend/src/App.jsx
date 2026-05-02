@@ -10,9 +10,175 @@ import UserReviewsPage from './pages/UserReviewsPage.jsx';
 import InsightsPage from './pages/InsightsPage.jsx';
 import FoodJournalPage from './pages/FoodJournalPage.jsx';
 import { getCityCenters } from './mockData.js';
-import { fetchJson } from './api.js';
+import {
+  fetchJson,
+  getOptimizationsEnabled,
+  getOptimizationReportsSnapshot,
+  getQueryTimingSnapshot,
+  refreshOptimizationReports,
+  setOptimizationsEnabled,
+  subscribeToOptimizationMode,
+  subscribeToOptimizationReports,
+  subscribeToQueryTiming
+} from './api.js';
 
 const ACTIVE_USER_STORAGE_KEY = 'eatatpenn-active-user';
+const QUERY_OPTIMIZATIONS_STORAGE_KEY = 'eatatpenn-query-optimizations-enabled';
+
+function formatDuration(durationMs) {
+  if (durationMs < 1000) {
+    return `${Math.round(durationMs)} ms`;
+  }
+
+  if (durationMs < 10000) {
+    return `${(durationMs / 1000).toFixed(2)} s`;
+  }
+
+  return `${(durationMs / 1000).toFixed(1)} s`;
+}
+
+function formatQueryPath(path) {
+  return path.replace(/\?.*/, '');
+}
+
+function formatCapturedTime(timestamp) {
+  return new Date(timestamp).toLocaleTimeString([], {
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit'
+  });
+}
+
+function QueryTimerBadge() {
+  const [timing, setTiming] = useState(() => getQueryTimingSnapshot());
+  const [now, setNow] = useState(() => performance.now());
+  const activeRequest = timing.activeRequests[0] ?? null;
+
+  useEffect(() => subscribeToQueryTiming(setTiming), []);
+
+  useEffect(() => {
+    if (!activeRequest) {
+      return undefined;
+    }
+
+    const intervalId = window.setInterval(() => {
+      setNow(performance.now());
+    }, 100);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [activeRequest]);
+
+  const badgeClassName = activeRequest
+    ? 'query-timer query-timer--live'
+    : timing.lastTrackedQuery
+      ? `query-timer query-timer--${timing.lastTrackedQuery.status}`
+      : 'query-timer';
+
+  return (
+    <div className={badgeClassName}>
+      <div className="query-timer__eyebrow">Query timer</div>
+      <div className="query-timer__mode">{getOptimizationsEnabled() ? 'Optimizations on' : 'Optimizations off'}</div>
+      {activeRequest ? (
+        <>
+          <div className="query-timer__value">{formatDuration(now - activeRequest.startedAt)}</div>
+          <div className="query-timer__meta">
+            Running {formatQueryPath(activeRequest.path)}
+            {timing.activeRequests.length > 1 ? ` +${timing.activeRequests.length - 1} more` : ''}
+          </div>
+        </>
+      ) : timing.lastTrackedQuery ? (
+        <>
+          <div className="query-timer__value">{formatDuration(timing.lastTrackedQuery.durationMs)}</div>
+          <div className="query-timer__meta">
+            Last {timing.lastTrackedQuery.status === 'success' ? 'completed' : 'failed'} query {formatQueryPath(timing.lastTrackedQuery.path)}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="query-timer__value">Waiting</div>
+          <div className="query-timer__meta">Run a search to start timing backend queries.</div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function FromTeamPanel() {
+  const [isOpen, setIsOpen] = useState(false);
+  const [reports, setReports] = useState(() => getOptimizationReportsSnapshot());
+  const latestReport = reports[0] ?? null;
+
+  useEffect(() => subscribeToOptimizationReports(setReports), []);
+  useEffect(() => {
+    refreshOptimizationReports();
+  }, []);
+
+  return (
+    <div className={`team-panel ${isOpen ? 'team-panel--open' : ''}`}>
+      {isOpen ? (
+        <section className="team-panel__sheet" aria-label="From the team">
+          <div className="team-panel__header">
+            <div>
+              <div className="eyebrow eyebrow--muted">From the team</div>
+              <h2 className="team-panel__title">Query optimization notes</h2>
+            </div>
+            <button className="team-panel__icon-button" type="button" onClick={() => setIsOpen(false)} aria-label="Minimize From the team">
+              -
+            </button>
+          </div>
+
+          <p className="team-panel__copy">
+            When a query runs, we summarize which planner features showed up in the optimized path or what was intentionally disabled in comparison mode.
+          </p>
+
+          {reports.length === 0 ? (
+            <div className="team-panel__empty">
+              Run a search or open an insight page and the latest planner notes will appear here.
+            </div>
+          ) : (
+            <div className="team-panel__report-list">
+              {reports.map((report, index) => (
+                <article className="team-panel__report" key={`${report.path}-${report.capturedAt}-${index}`}>
+                  <div className="team-panel__report-topline">
+                    <div className="team-panel__report-path">{formatQueryPath(report.path)}</div>
+                    <span className={`team-panel__pill team-panel__pill--${report.mode}`}>
+                      {report.mode === 'enabled' ? 'Optimized' : 'Comparison'}
+                    </span>
+                  </div>
+                  <div className="team-panel__report-meta">
+                    <span>{formatCapturedTime(report.capturedAt)}</span>
+                    {report.durationMs ? <span>{formatDuration(report.durationMs)}</span> : null}
+                    <span>{report.status === 'success' ? 'Completed' : 'Failed'}</span>
+                  </div>
+                  <div className="team-panel__report-summary">{report.summary}</div>
+                  <div className="team-panel__detail-list">
+                    {report.details.map((detail, detailIndex) => (
+                      <div className="team-panel__detail" key={`${report.capturedAt}-detail-${detailIndex}`}>
+                        {detail}
+                      </div>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : (
+        <button className="team-panel__launcher" type="button" onClick={() => setIsOpen(true)}>
+          <span className="team-panel__launcher-eyebrow">From the team</span>
+          <span className="team-panel__launcher-title">Planner notes</span>
+          <span className="team-panel__launcher-copy">
+            {latestReport
+              ? `${latestReport.mode === 'enabled' ? 'Latest optimized query ready' : 'Comparison notes ready'}`
+              : 'Open to see query optimization details'}
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
 
 function getNearestCity(latitude, longitude) {
   const cityCenters = getCityCenters();
@@ -46,6 +212,19 @@ export default function App() {
     state: 'PA',
     label: 'Philadelphia'
   });
+  const [optimizationsOn, setOptimizationsOn] = useState(() => {
+    const storedValue = window.localStorage.getItem(QUERY_OPTIMIZATIONS_STORAGE_KEY);
+    if (storedValue === null) {
+      setOptimizationsEnabled(true);
+      return true;
+    }
+
+    const nextValue = storedValue === 'true';
+    setOptimizationsEnabled(nextValue);
+    return nextValue;
+  });
+
+  useEffect(() => subscribeToOptimizationMode(setOptimizationsOn), []);
 
   function applySignedInUser(user) {
     setActiveUser(user);
@@ -64,7 +243,7 @@ export default function App() {
 
     async function checkBackendHealth() {
       try {
-        await fetchJson('/health/db');
+        await fetchJson('/health/db', { trackTiming: false });
         if (isMounted) {
           setBackendStatus({
             state: 'connected',
@@ -163,6 +342,12 @@ export default function App() {
     );
   }, []);
 
+  function handleOptimizationToggle() {
+    const nextValue = !getOptimizationsEnabled();
+    setOptimizationsEnabled(nextValue);
+    window.localStorage.setItem(QUERY_OPTIMIZATIONS_STORAGE_KEY, String(nextValue));
+  }
+
   async function handleHeaderSignIn(event) {
     event.preventDefault();
 
@@ -192,7 +377,7 @@ export default function App() {
       <header className="site-header">
         <div className="site-header__inner">
           <div className="brand-column">
-            <Link className="brand-lockup" to="/">
+            <Link className="brand-lockup" to="/" target="_self">
               <span className="brand-mark">
                 <span className="brand-mark__dot" />
                 EatAtPenn
@@ -200,25 +385,38 @@ export default function App() {
               <small>Restaurant discovery for Philadelphia and beyond</small>
             </Link>
             {activeUser ? (
-              <Link className="reviewer-inline-pill" to={`/users/${activeUser.user_id}`}>
+              <Link className="reviewer-inline-pill" to={`/users/${activeUser.user_id}`} target="_self">
                 <span className="reviewer-inline-pill__label">Reviewer</span>
                 <span>{activeUser.name}</span>
               </Link>
             ) : null}
           </div>
-          <div className={`backend-indicator backend-indicator--${backendStatus.state}`}>
-            <span className="backend-indicator__dot" />
-            {backendStatus.label}
+          <div className="header-status-group">
+            <div className={`backend-indicator backend-indicator--${backendStatus.state}`}>
+              <span className="backend-indicator__dot" />
+              {backendStatus.label}
+            </div>
+            <QueryTimerBadge />
           </div>
           <div className="header-actions">
             <nav className="top-nav">
-              <Link to="/">Discover</Link>
-              <Link to="/search">Search</Link>
-              <Link to="/insights">Insights</Link>
-              <Link to={activeUser ? `/users/${activeUser.user_id}` : '/users'}>Profile</Link>
+              <Link to="/" target="_self">Discover</Link>
+              <Link to="/search" target="_self">Search</Link>
+              <Link to="/insights" target="_self">Insights</Link>
+              <Link to={activeUser ? `/users/${activeUser.user_id}` : '/users'} target="_self">Profile</Link>
+              <button
+                className={`top-nav__toggle ${optimizationsOn ? 'top-nav__toggle--active' : ''}`}
+                type="button"
+                onClick={handleOptimizationToggle}
+                aria-pressed={optimizationsOn}
+                title={optimizationsOn ? 'Use the optimized query path' : 'Temporarily disable index-assisted query optimizations for comparison'}
+              >
+                Enable optimizations
+              </button>
               <Link
                 className="top-nav__cta"
                 to={`/search/area?city=${encodeURIComponent(exploreLocation.city)}&state=${encodeURIComponent(exploreLocation.state)}&takeout=true`}
+                target="_self"
               >
                 Explore {exploreLocation.label}
               </Link>
@@ -280,6 +478,8 @@ export default function App() {
           <Route path="/users/:userId/journal" element={<FoodJournalPage />} />
         </Routes>
       </main>
+
+      <FromTeamPanel />
     </div>
   );
 }

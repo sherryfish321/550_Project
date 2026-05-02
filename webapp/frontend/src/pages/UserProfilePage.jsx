@@ -123,7 +123,7 @@ export default function UserProfilePage() {
               <div className="metric-label">Top city</div>
               <div className="metric-value">{topCity?.city || 'Unknown'}</div>
             </div>
-            <Link className="metric-card metric-card--link" to={`/users/${userId}/reviews`}>
+            <Link className="metric-card metric-card--link" to={`/users/${userId}/reviews`} target="_self">
               <div className="metric-label">Reviews there</div>
               <div className="metric-value">{topCity?.city_count || 0}</div>
             </Link>
@@ -148,7 +148,7 @@ export default function UserProfilePage() {
                 Turn daily meals into a collectible monthly calendar with uploaded food stamps.
               </p>
             </div>
-            <Link className="btn btn-primary" to={`/users/${userId}/journal`}>
+            <Link className="btn btn-primary" to={`/users/${userId}/journal`} target="_self">
               Open food journal
             </Link>
           </div>
@@ -170,6 +170,7 @@ export default function UserProfilePage() {
                   className="recommendation-quick-item"
                   key={`recommended-${restaurant.business_id}`}
                   to={`/businesses/${restaurant.business_id}`}
+                  target="_self"
                 >
                   <div>
                     <strong>{restaurant.name}</strong>

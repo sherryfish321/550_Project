@@ -21,7 +21,7 @@ export default function LocationMap({ query, title, subtitle }) {
         <h3 className="map-card__title">{title}</h3>
         <p className="muted-text">{subtitle}</p>
         <div className="map-actions">
-          <a className="link-button" href={buildMapsUrl(query)} target="_blank" rel="noreferrer">
+          <a className="link-button" href={buildMapsUrl(query)} rel="noreferrer">
             Open in Google Maps
           </a>
         </div>

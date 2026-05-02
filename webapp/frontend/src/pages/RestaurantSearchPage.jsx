@@ -100,7 +100,7 @@ function SwipeDeckCard({ restaurant, nextRestaurant, onDismiss, onLike }) {
             <button className="swipe-action swipe-action--dismiss" type="button" onClick={onDismiss} aria-label="Not interested">
               ×
             </button>
-            <Link className="swipe-photo-card__detail-link" to={`/businesses/${restaurant.business_id}`}>
+            <Link className="swipe-photo-card__detail-link" to={`/businesses/${restaurant.business_id}`} target="_self">
               View details
             </Link>
             <button className="swipe-action swipe-action--like" type="button" onClick={onLike} aria-label="Interested">
