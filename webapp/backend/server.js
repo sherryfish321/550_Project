@@ -995,7 +995,7 @@ app.get('/api/users/:userId/top-category', async (req, res) => {
     WHERE category_rank = 1
   `;
 
-  return runQuery(req, res, queryText, [userId]);
+  return runQuery(res, queryText, [userId]);
 });
 
 app.get('/api/users/:userId/rating-behavior', async (req, res) => {
@@ -1071,10 +1071,7 @@ app.get('/api/users/:userId/rating-behavior', async (req, res) => {
      AND rc.behavior_rank = 1
   `;
 
-  return runQuery(req, res, queryText, [userId], {
-    single: true,
-    notFoundMessage: 'Rating behavior not found'
-  });
+  return runQuery(res, queryText, [limit]);
 });
 
 app.get('/api/users/default', async (req, res) => {
