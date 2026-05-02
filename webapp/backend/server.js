@@ -169,27 +169,41 @@ function summarizePlan(plan) {
 
   const limitedIndexNames = Array.from(indexNames).slice(0, 3);
   const details = [];
+  const namedScanFeatures = Array.from(scanTypes);
+  const namedHelperFeatures = Array.from(helperFeatures);
+  const cachingHelpers = namedHelperFeatures.filter((feature) => feature === 'memoize');
 
-  if (scanTypes.size > 0) {
-    details.push(`Planner used ${Array.from(scanTypes).join(', ')} nodes.`);
+  if (namedScanFeatures.length > 0) {
+    details.push(`Enabled index features observed: ${namedScanFeatures.join(', ')}.`);
+  } else {
+    details.push('Enabled index features observed: none surfaced in this execution plan.');
   }
   if (limitedIndexNames.length > 0) {
     details.push(`Referenced indexes: ${limitedIndexNames.join(', ')}${indexNames.size > limitedIndexNames.length ? ', ...' : ''}.`);
+  } else {
+    details.push('Referenced indexes: none named by EXPLAIN for this query.');
   }
   if (joinTypes.size > 0) {
     details.push(`Join strategies: ${Array.from(joinTypes).join(', ')}.`);
   }
-  if (helperFeatures.size > 0) {
-    details.push(`Extra planner helpers: ${Array.from(helperFeatures).join(', ')}.`);
+  if (namedHelperFeatures.length > 0) {
+    details.push(`Extra planner helpers: ${namedHelperFeatures.join(', ')}.`);
+  } else {
+    details.push('Extra planner helpers: none surfaced in this execution plan.');
   }
-  if (details.length === 0) {
-    details.push('Planner used its default execution path without surfacing index or memoization nodes in EXPLAIN.');
-  }
+  details.push(
+    cachingHelpers.length > 0
+      ? `Caching-related helpers observed: ${cachingHelpers.join(', ')}.`
+      : 'Caching-related helpers observed: none. Request/response caching is still bypassed with no-store headers.'
+  );
 
   return {
     mode: 'enabled',
-    summary: details[0],
-    details
+    summary: limitedIndexNames.length > 0
+      ? `Active indexes: ${limitedIndexNames.join(', ')}${indexNames.size > limitedIndexNames.length ? ', ...' : ''}.`
+      : details[0],
+    details,
+    indexNames: Array.from(indexNames)
   };
 }
 
@@ -319,15 +333,24 @@ async function runQuery(req, res, queryText, params, { single = false, notFoundM
   try {
     const startedAt = performance.now();
     const optimizationsEnabled = requestWantsOptimizations(req);
+    const baselineOptimizationReport = await buildOptimizationReport(queryText, params);
     const optimizationReport = optimizationsEnabled
-      ? await buildOptimizationReport(queryText, params)
+      ? baselineOptimizationReport
       : {
           mode: 'disabled',
-          summary: 'Comparison mode disabled index-assisted planner features for this request.',
+          summary: baselineOptimizationReport.indexNames.length > 0
+            ? `Disabled specific indexes: ${baselineOptimizationReport.indexNames.join(', ')}.`
+            : 'Comparison mode disabled named planner features for this request.',
           details: [
-            'Index scans, bitmap scans, index-only scans, and memoize were turned off before the query ran.',
-            'Request and response caching were bypassed with no-store headers.'
-          ]
+            baselineOptimizationReport.indexNames.length > 0
+              ? `Indexes bypassed in comparison mode: ${baselineOptimizationReport.indexNames.join(', ')}.`
+              : 'Indexes bypassed in comparison mode: none were named by the optimizer baseline plan.',
+            'Disabled planner settings: enable_indexscan, enable_bitmapscan, enable_indexonlyscan, enable_memoize.',
+            'Disabled index-assisted paths: index scan, bitmap scan, index-only scan.',
+            'Caching-related helpers disabled: memoize.',
+            'Request/response caching bypassed: Cache-Control no-store and fetch cache no-store.'
+          ],
+          indexNames: baselineOptimizationReport.indexNames
         };
     const result = optimizationsEnabled
       ? await pool.query(queryText, params)
