@@ -995,20 +995,22 @@ app.get('/api/users/:userId/top-category', async (req, res) => {
     WHERE category_rank = 1
   `;
 
-  return runQuery(res, queryText, [userId]);
+  return runQuery(req, res, queryText, [userId]);
 });
 
 app.get('/api/users/:userId/rating-behavior', async (req, res) => {
   const { userId } = req.params;
 
   const queryText = `
-    WITH user_reviews AS (
+    WITH target_reviews AS (
       SELECT
         r.user_id,
         r.review_id,
         r.business_id,
         r.stars AS review_stars,
         b.stars AS business_avg_stars,
+        b.city,
+        b.state,
         b.categories,
         (r.stars - b.stars) AS rating_delta
       FROM review AS r
@@ -1016,20 +1018,30 @@ app.get('/api/users/:userId/rating-behavior', async (req, res) => {
         ON r.business_id = b.business_id
       WHERE r.user_id = $1
     ),
-    category_behavior AS (
+    target_city AS (
       SELECT
-        user_id,
+        city,
+        state,
+        COUNT(*) AS city_review_count
+      FROM target_reviews
+      GROUP BY city, state
+      ORDER BY city_review_count DESC, city ASC, state ASC
+      LIMIT 1
+    ),
+    target_category_behavior AS (
+      SELECT
+        tr.user_id,
         TRIM(category_item) AS category,
         COUNT(*)::int AS review_count,
-        ROUND(AVG(rating_delta)::numeric, 2)::float AS avg_rating_delta,
-        ROUND(AVG(CASE WHEN rating_delta > 0 THEN 1 ELSE 0 END)::numeric, 2)::float AS above_avg_share
-      FROM user_reviews,
-      LATERAL UNNEST(STRING_TO_ARRAY(categories, ',')) AS category_item
+        AVG(tr.rating_delta) AS avg_rating_delta,
+        AVG(CASE WHEN tr.rating_delta > 0 THEN 1 ELSE 0 END) AS above_avg_share
+      FROM target_reviews AS tr,
+      LATERAL UNNEST(STRING_TO_ARRAY(tr.categories, ',')) AS category_item
       WHERE TRIM(category_item) <> ''
         AND LOWER(TRIM(category_item)) <> 'restaurants'
-      GROUP BY user_id, TRIM(category_item)
+      GROUP BY tr.user_id, TRIM(category_item)
     ),
-    ranked_categories AS (
+    target_focus_category AS (
       SELECT
         user_id,
         category,
@@ -1039,39 +1051,83 @@ app.get('/api/users/:userId/rating-behavior', async (req, res) => {
         RANK() OVER (
           PARTITION BY user_id
           ORDER BY above_avg_share DESC, review_count DESC, avg_rating_delta DESC, category ASC
-        ) AS behavior_rank
-      FROM category_behavior
+        ) AS category_rank
+      FROM target_category_behavior
     ),
-    overall_behavior AS (
+    focus_businesses AS (
       SELECT
-        user_id,
+        b.business_id,
+        b.stars AS business_avg_stars
+      FROM target_city AS tc
+      JOIN business AS b
+        ON LOWER(b.city) = LOWER(tc.city)
+       AND UPPER(b.state) = UPPER(tc.state)
+      JOIN target_focus_category AS tfc
+        ON tfc.category_rank = 1
+      CROSS JOIN LATERAL UNNEST(STRING_TO_ARRAY(b.categories, ',')) AS category_item
+      WHERE LOWER(TRIM(category_item)) = LOWER(tfc.category)
+    ),
+    focus_business_baselines AS (
+      SELECT
+        fb.business_id,
+        fb.business_avg_stars,
+        COUNT(r.review_id)::int AS business_review_rows,
+        AVG(r.stars) AS observed_business_avg_stars
+      FROM focus_businesses AS fb
+      JOIN review AS r
+        ON r.business_id = fb.business_id
+      GROUP BY fb.business_id, fb.business_avg_stars
+    ),
+    cohort_review_behavior AS (
+      SELECT
+        r.user_id,
         COUNT(*)::int AS total_reviews,
-        ROUND(AVG(rating_delta)::numeric, 2)::float AS avg_rating_delta,
-        ROUND(AVG(CASE WHEN rating_delta > 0 THEN 1 ELSE 0 END)::numeric, 2)::float AS above_avg_share
-      FROM user_reviews
-      GROUP BY user_id
+        AVG(r.stars - fbb.business_avg_stars) AS avg_rating_delta,
+        AVG(CASE WHEN r.stars > fbb.business_avg_stars THEN 1 ELSE 0 END) AS above_avg_share,
+        SUM(fbb.business_review_rows)::bigint AS compared_business_review_rows
+      FROM focus_business_baselines AS fbb
+      JOIN review AS r
+        ON r.business_id = fbb.business_id
+      GROUP BY r.user_id
+      HAVING COUNT(*) > 0
+    ),
+    ranked_cohort AS (
+      SELECT
+        crb.*,
+        COUNT(*) OVER ()::int AS cohort_size,
+        CUME_DIST() OVER (
+          ORDER BY crb.above_avg_share ASC, crb.avg_rating_delta ASC, crb.total_reviews ASC
+        ) AS cohort_percentile
+      FROM cohort_review_behavior AS crb
     )
     SELECT
-      ob.user_id,
-      ob.total_reviews,
-      ob.avg_rating_delta,
-      ob.above_avg_share,
+      rc.user_id,
+      rc.total_reviews,
+      ROUND(rc.avg_rating_delta::numeric, 2)::float AS avg_rating_delta,
+      ROUND(rc.above_avg_share::numeric, 2)::float AS above_avg_share,
       CASE
-        WHEN ob.above_avg_share >= 0.65 THEN 'Generous'
-        WHEN ob.above_avg_share <= 0.35 THEN 'Critical'
+        WHEN rc.cohort_percentile >= 0.75 THEN 'Generous'
+        WHEN rc.cohort_percentile <= 0.25 THEN 'Critical'
         ELSE 'Balanced'
       END AS rating_style,
-      rc.category AS strongest_positive_category,
-      rc.review_count AS category_review_count,
-      rc.avg_rating_delta AS category_avg_rating_delta,
-      rc.above_avg_share AS category_above_avg_share
-    FROM overall_behavior AS ob
-    LEFT JOIN ranked_categories AS rc
-      ON ob.user_id = rc.user_id
-     AND rc.behavior_rank = 1
+      tfc.category AS strongest_positive_category,
+      tfc.review_count AS category_review_count,
+      ROUND(tfc.avg_rating_delta::numeric, 2)::float AS category_avg_rating_delta,
+      ROUND(tfc.above_avg_share::numeric, 2)::float AS category_above_avg_share,
+      rc.cohort_size,
+      ROUND(rc.cohort_percentile::numeric, 2)::float AS cohort_percentile,
+      rc.compared_business_review_rows
+    FROM ranked_cohort AS rc
+    JOIN target_focus_category AS tfc
+      ON tfc.user_id = rc.user_id
+     AND tfc.category_rank = 1
+    WHERE rc.user_id = $1
   `;
 
-  return runQuery(res, queryText, [limit]);
+  return runQuery(req, res, queryText, [userId], {
+    single: true,
+    notFoundMessage: 'Rating behavior not found'
+  });
 });
 
 app.get('/api/users/default', async (req, res) => {
